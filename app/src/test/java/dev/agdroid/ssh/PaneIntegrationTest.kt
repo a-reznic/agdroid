@@ -59,8 +59,8 @@ class PaneIntegrationTest {
         waitFor(what = "Live") { c.state.value == PaneController.Phase.Live }
         assertTrue(mac.attaches[0].contains("'ZMX_MANAGED_CLAIM=1'"))
         assertEquals("50x26", mac.attachSizes[0])
-        // отчёт о роли не попал на экран
-        assertEquals("hello", screen.text.toString())
+        // отчёт о роли не попал на экран; Live наступает ещё до того, как экран возьмёт этот же кусок
+        waitFor(what = "hello") { screen.text.toString() == "hello" }
         // агенту после захвата уходит Ctrl+L
         assertEquals(0x0c, mac.attachInput.poll(3, TimeUnit.SECONDS))
         c.write("ls".toByteArray(), 0, 2)
