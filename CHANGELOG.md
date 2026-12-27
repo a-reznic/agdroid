@@ -6,6 +6,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-27
+
 ### Fixed
 
 - Scrolling up in an active session stays where you scrolled while new output arrives, and typing returns to the bottom.
