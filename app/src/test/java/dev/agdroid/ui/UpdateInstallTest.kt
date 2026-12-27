@@ -36,6 +36,38 @@ class UpdateInstallTest {
         assertEquals(UpdateInstall.State.Idle, UpdateInstall.state.value)
     }
 
+    /** Скачать [apk] с суммой [sum]; что стало с обновлением и дошло ли оно до установщика. */
+    private fun download(apk: ByteArray, sum: String): Pair<UpdateInstall.State, Boolean> {
+        val real = UpdateInstall.connect
+        val installer = app.packageManager.packageInstaller
+        shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
+        UpdateInstall.connect = { url ->
+            object : java.net.HttpURLConnection(java.net.URL(url)) {
+                override fun connect() {}
+                override fun disconnect() {}
+                override fun usingProxy() = false
+                override fun getResponseCode() = 200
+                override fun getInputStream() = (if (url.endsWith(".sha256")) sum.toByteArray() else apk).inputStream()
+            }
+        }
+        try {
+            UpdateInstall.install(app, release)
+            val until = System.currentTimeMillis() + 5000
+            while (UpdateInstall.state.value is UpdateInstall.State.Downloading && System.currentTimeMillis() < until) Thread.sleep(10)
+            return UpdateInstall.state.value to installer.mySessions.isNotEmpty()
+        } finally { UpdateInstall.connect = real }
+    }
+
+    // подменённый или недокачанный файл не должен дойти до установщика
+    @Test fun aFileWithAnotherDigestIsNeverInstalled() {
+        val apk = "apk".toByteArray()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(apk).joinToString("") { "%02x".format(it) }
+        val (state, reached) = download("other".toByteArray(), "$digest  agdroid-9.9.9.apk\n")
+        assertEquals(R.string.update_bad_digest, (state as UpdateInstall.State.Failed).reason.id)
+        assertEquals(false, reached)
+        assertEquals(UpdateInstall.State.Installing to true, download(apk, "$digest  agdroid-9.9.9.apk\n"))
+    }
+
     @Test fun theSystemsQuestionIsShownAndAnotherKeyIsNamed() {
         // установщик просит подтверждения: не показать его — обновление висит без конца
         val confirm = Intent("android.content.pm.action.CONFIRM_INSTALL")

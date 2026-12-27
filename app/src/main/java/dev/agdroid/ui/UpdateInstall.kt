@@ -36,6 +36,8 @@ object UpdateInstall {
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state
     @Volatile private var cancelled = false
+    /** В тестах — подставной GitHub. */
+    internal var connect: (String) -> HttpURLConnection = { URL(it).openConnection() as HttpURLConnection }
 
     fun install(c: Context, release: Updates.Release) {
         if (release.apk == null || release.sha256 == null || _state.value is State.Downloading || _state.value == State.Installing) return
@@ -94,7 +96,7 @@ object UpdateInstall {
     private fun <T> get(url: String, read: HttpURLConnection.(java.io.InputStream) -> T): T {
         // только файлы этого репозитория; дальше GitHub перенаправляет на своё хранилище по https
         require(url.startsWith(Updates.ASSETS))
-        val conn = URL(url).openConnection() as HttpURLConnection
+        val conn = connect(url)
         return try {
             conn.connectTimeout = 15_000; conn.readTimeout = 30_000
             conn.setRequestProperty("User-Agent", "agdroid")

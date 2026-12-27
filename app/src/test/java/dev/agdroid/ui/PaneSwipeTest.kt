@@ -117,6 +117,22 @@ class PaneSwipeTest {
         assertEquals("", sent.toString())
     }
 
+    // мак не открыл оригинал (файл удалён, нет связи): нажатие на картинку ничего не показывало бы
+    @Test fun aPictureTheMacDoesNotOpenIsShownFromTheTerminal() {
+        val view = terminal(null)
+        val picture = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        val shown = mutableListOf<android.graphics.Bitmap>()
+        fun tap(opened: Boolean) {
+            val client = ViewClient(view, { false }, { true }, { shown += it }, {}) { { path, done -> assertEquals("/Users/me/a.png", path); done(opened) } }
+            client.onOpenImage(picture, "\uD83D\uDDBC /Users/me/a.png", 0, 1)
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        tap(opened = true)
+        assertEquals(0, shown.size)
+        tap(opened = false)
+        assertEquals(listOf(picture), shown)
+    }
+
     // касание, остановившее прокрутку, открывало клавиатуру
     @Test fun aTouchThatStopsAGlideIsNoTap() {
         var taps = 0

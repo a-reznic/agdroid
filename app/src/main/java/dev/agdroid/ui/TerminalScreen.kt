@@ -849,7 +849,7 @@ fun storedFontSize(c: Context): Float =
 fun saveFontSize(c: Context, sp: Float) =
     c.getSharedPreferences(FONT_PREFS, Context.MODE_PRIVATE).edit().putFloat(FONT_KEY, TerminalFontSize.clamped(sp)).apply()
 
-private class ViewClient(private val view: TerminalView, private val readCtrl: () -> Boolean, private val zoomable: () -> Boolean,
+internal class ViewClient(private val view: TerminalView, private val readCtrl: () -> Boolean, private val zoomable: () -> Boolean,
                          private val onImage: (android.graphics.Bitmap) -> Unit,
                          private val onLink: (String) -> Unit,
                          private val openOriginal: () -> ((String, (Boolean) -> Unit) -> Unit)? = { null }) : TerminalViewClient {

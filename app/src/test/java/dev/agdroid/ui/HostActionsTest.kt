@@ -298,6 +298,34 @@ class HostActionsTest {
         assertEquals(listOf("keymap list --json", "keymap run --target $id --window $window --json -- --deploy all"), mac.sessionCommands.toList())
     }
 
+    // ответ на напечатанное внизу: из истории его не увидеть, а «не ушло» и «ушло» выглядели бы одинаково
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun aKeyAndTheTextFieldReturnFromTheHistoryAndReachThePane() = onMac { mac, _ ->
+        rule.onNodeWithTag("session:$id").performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onAllNodes(hasTestTag("terminal-more") and androidx.compose.ui.test.isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        val views = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).map { it.window.decorView }
+        fun find(v: android.view.View): com.termux.view.TerminalView? = v as? com.termux.view.TerminalView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val view = views.firstNotNullOf(::find)
+        fun history() = rule.runOnUiThread {
+            if (view.mEmulator.screen.activeTranscriptRows == 0) "line\r\n".repeat(300).toByteArray().let { view.mEmulator.append(it, it.size) }
+            view.topRow = -20
+        }
+        fun arrives(text: String) { val got = StringBuilder(); rule.waitUntil(10_000) { rule.waitForIdle(); while (true) got.append((mac.attachInput.poll() ?: break).toChar()); text in got } }
+        history()
+        rule.onNodeWithText("Esc").performClick()
+        arrives("\u001b")
+        assertEquals(0, view.topRow)
+        history()
+        rule.onNodeWithContentDescription(ctx.getString(R.string.key_compose)).performClick()
+        waitForTag("compose-field")
+        rule.onNodeWithTag("compose-field").performTextReplacement("hello")
+        rule.onNodeWithTag("compose-send").performClick()
+        arrives("hello")
+        assertEquals(0, view.topRow)
+    }
+
     // команда ушла бы в терминал, которого под страницей не видно
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun customCommandsAreAwayWhileAPageCoversTheTerminal() = onMac { mac, _ ->
