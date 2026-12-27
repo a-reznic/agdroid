@@ -59,7 +59,7 @@ object MarkdownPage {
 
     fun folderOf(path: String) = normalize(path).substringBeforeLast('/').ifEmpty { "/" }
 
-    private fun isMarkdown(path: String) = path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")
+    internal fun isMarkdown(path: String) = path.substringAfterLast('.', "").lowercase() in setOf("md", "markdown")
 
     /**
      * Документ для WebView: markdown — текстом скрытого div (экранирован, в скрипт не попадает), картинки — JSON

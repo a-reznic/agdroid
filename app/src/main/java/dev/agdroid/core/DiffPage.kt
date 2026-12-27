@@ -88,7 +88,7 @@ object DiffPage {
         (it.groupValues[1].toIntOrNull() ?: 1) to (it.groupValues[2].toIntOrNull() ?: 1)
     }
 
-    private fun headerPath(row: String): String {
+    internal fun headerPath(row: String): String {
         val path = row.substring(4).substringBefore('\t')
         return if (path.startsWith("\"")) unquoted(path).first else path
     }

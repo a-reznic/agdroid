@@ -4,6 +4,7 @@ import com.trilead.ssh2.Session
 import dev.agdroid.core.PageAttach
 import dev.agdroid.core.PageServeFrame
 import dev.agdroid.core.Remote
+import dev.agdroid.core.ReviewPush
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -52,6 +53,12 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
         var reply: String? = null
     }
 
+    /** Запрос длиннее строки канала: маку его не отправить. */
+    class TooLong : Failed("the request is too long")
+
+    /** Что ведущий говорит о проверке на этой странице; зовётся с потока чтения, по порядку. */
+    @Volatile var onReviewPush: ((ReviewPush) -> Unit)? = null
+
     /** Ответ на `log.tail`: null — файл не менялся с [stamp]. */
     class LogRead(val stamp: kotlinx.serialization.json.JsonObject, val offset: Long, val bytes: ByteArray)
 
@@ -71,6 +78,7 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
                     for (line in lines) {
                         if (line.length > PageServeFrame.MAX_LINE) break
                         val f = PageServeFrame.parse(line) ?: break
+                        if (f is PageServeFrame.Review) { onReviewPush?.invoke(f.push); continue }
                         val p = pending[f.id] ?: continue
                         when (f) {
                             is PageServeFrame.Head -> p.mime = f.mimeType
@@ -82,7 +90,7 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
                             is PageServeFrame.LogHead -> { p.stamp = f.stamp; p.offset = f.offset }
                             is PageServeFrame.LogUnchanged -> { p.unchanged = true; finish(f.id) }
                             is PageServeFrame.Reply -> { p.reply = f.response; finish(f.id) }
-                            is PageServeFrame.Other -> {}
+                            is PageServeFrame.Review, is PageServeFrame.Other -> {}
                         }
                     }
                 }
@@ -118,14 +126,20 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
     fun bridge(request: String, timeoutMs: Long = BRIDGE_TIMEOUT_MS): String =
         request(timeoutMs, bridges, cancel = false) { id -> PageServeFrame.bridge(id, request) }.reply ?: throw Failed("no reply")
 
+    /** Запрос к проверке (`ReviewRequest`): ответ — `ReviewReceipt`. [Failed] — отказ, [Lost] — ответа не было. */
+    fun review(request: String, timeoutMs: Long = 30_000): String =
+        request(timeoutMs, bridges, cancel = false) { id -> PageServeFrame.review(id, request) }.reply ?: throw Failed("no reply")
+
     private fun request(timeoutMs: Long, slots: Semaphore = inFlight, cancel: Boolean = true, limit: Int = MAX_FILE_BYTES, frame: (Int) -> String): Pending {
         if (closed) throw Lost("channel closed")
         if (!slots.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS)) throw Failed("timeout")
         try {
             val id = nextId.getAndIncrement()
             val p = Pending(limit)
+            val line = frame(id)
+            if (line.length >= PageServeFrame.MAX_LINE) throw TooLong()
             pending[id] = p
-            send(frame(id))
+            send(line)
             if (!p.done.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 pending.remove(id)
                 if (cancel) runCatching { send(PageServeFrame.cancel(id)) }

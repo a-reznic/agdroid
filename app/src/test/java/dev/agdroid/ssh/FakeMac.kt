@@ -107,6 +107,9 @@ class FakeMac : AutoCloseable {
     @Volatile var pageServeDrop: (() -> Unit)? = null
     /** bridge: ответ мака на запрос страницы (строка JSON) или отказ `!причина`; отвечает в своём потоке, может ждать. */
     @Volatile var pageBridge: (String) -> String = { """{"ok":true}""" }
+    /** review: ответ ведущего на запрос проверки (JSON `ReviewRequest`); null — молчит; отвечает в своём потоке. [pageSay] пишет в канал страницы от себя. */
+    @Volatile var review: (String) -> String? = { null }
+    @Volatile var pageSay: ((String) -> Unit)? = null
     /** zmx present: что прислал телефон, ручки «написать телефону» и «оборвать», hello мака, число подключений. */
     val presentReceived = java.util.concurrent.LinkedBlockingQueue<String>()
     @Volatile var presentOut: ((String) -> Unit)? = null
@@ -246,6 +249,7 @@ class FakeMac : AutoCloseable {
                 error.write("error: page not claimable\n".toByteArray()); error.flush(); exit.onExit(1); return
             }
             pageServeDrop = { exit.onExit(0) }
+            pageSay = { write(it) }
             val reader = input.bufferedReader()
             while (true) {
                 val line = reader.readLine() ?: break
@@ -258,6 +262,15 @@ class FakeMac : AutoCloseable {
                         val r = pageBridge(request)
                         write(if (r.startsWith("!")) kotlinx.serialization.json.buildJsonObject { put("error", r.drop(1)); put("id", id.toInt()); put("kind", "failure") }.toString()
                             else kotlinx.serialization.json.buildJsonObject { put("id", id.toInt()); put("kind", "reply"); put("response", r) }.toString())
+                    }.start()
+                    continue
+                }
+                if (line.contains("\"kind\":\"review\"")) {
+                    val data = Regex("\"data\":\"([^\"]+)\"").find(line)!!.groupValues[1]
+                    Thread {
+                        review(Base64.getDecoder().decode(data).toString(Charsets.UTF_8))?.let { r ->
+                            write(kotlinx.serialization.json.buildJsonObject { put("id", id.toInt()); put("kind", "reply"); put("response", r) }.toString())
+                        }
                     }.start()
                     continue
                 }

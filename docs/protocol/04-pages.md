@@ -509,6 +509,8 @@ iPhone закрывает канал (`iOS/Pages/PageLink.swift:58-61`). Все 
 | `log.tail` | P→H | `id`, `stamp?` | хвост лог-файла (только с `page.text`) |
 | `log.head` | H→P | `id`, `stamp`, `offset` | начало ответа на хвост, дальше `chunk`…`end` |
 | `log.unchanged` | H→P | `id` | файл не менялся (тот же `stamp`) |
+| `review` | P→H | `id`, `data` (base64 JSON) | запрос к проверке, только на её странице; ответ — `reply` (4.5) |
+| `review.push` | H→P | `id` = 0, `data` (base64 JSON) | слово ведущего о проверке, без ответа (4.5) |
 
 ```json
 {"id":1,"kind":"resource","path":"/Users/u/proj/report/index.html"}
@@ -548,6 +550,21 @@ iPhone закрывает канал (`iOS/Pages/PageLink.swift:58-61`). Все 
 | очередь записи мака | 8 строк, таймаут записи 5 с; клиент, который не читает, теряет канал | `Core/PageServeStream.swift:107-108, 215-221` |
 | приём на iPhone | пауза чтения ssh-канала при 64 необработанных строках, возобновление ниже 32 | `iOS/Pages/PageLink.swift:7-12, 62-86` |
 | битый кадр или кадр, который присылает только мак, пришёл от телефона | мак закрывает страницу | `Core/PageServeStream.swift:184, 194-195, 239-246` |
+
+### 4.5 Проверка документа или diff (#1468, `page.review`)
+
+Есть только в master (4e59afc0), в релизе 0.49.1 нет. agdroid вид `page.review` пока не объявляет. Снято 27.12 с agterm-server
+из master. Источник страницы `{"review":{"id","title","format"}}`, `format` — `{"markdown":{}}`, `{"diff":{}}`, `{"html":{}}` или
+`{"text":{"path"}}`.
+
+- `resource` с путями `state` (JSON `ReviewState`), `text` (документ или патч со строками вокруг правок), `whole` (патч с
+  целыми файлами), `pictures` (base64 по ссылке). Сначала читают `state`: до него ведущий правок не берёт.
+- Swift пишет enum объектом: `{"случай":{"_0":…,"метка":…}}`.
+- `review.data`: `{"edit":{"_0":{"note":{"_0":место,"_1":текст}},"revision":N}}`, `{"edit":{"_0":{"reply":{"card":"A1","_1":ответ}},"revision":N}}`,
+  `{"submit":{"revision":N}}`, `{"cancel":{}}`, `{"flushed":{"_0":токен?,"_1":{"saved":{}}}}`, `{"unsent":{"_0":true}}`, `{"refusedTextGone":{}}`.
+- `reply.response`: `{"done":{"revision":N}}` или `{"failed":{"_0":{"stale":{"_0":N}}}}` (ещё `refused`, `open`, `notSaved`, `ended`, `unknown`).
+- `review.push.data`: `{"refresh":{}}`, `{"flush":{"_0":токен}}`, `{"resume":{"_0":токен}}`. На `flush` отвечают `flushed` с тем же токеном,
+  ввод стоит до `resume`.
 
 ### 4.5 Конец канала
 

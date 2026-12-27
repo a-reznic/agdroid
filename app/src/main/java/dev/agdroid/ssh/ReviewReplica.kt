@@ -1,0 +1,348 @@
+package dev.agdroid.ssh
+
+import dev.agdroid.core.Review
+import dev.agdroid.core.ReviewContent
+import dev.agdroid.core.ReviewDraft
+import dev.agdroid.core.ReviewEdit
+import dev.agdroid.core.ReviewFailure
+import dev.agdroid.core.ReviewFailure.Why
+import dev.agdroid.core.ReviewFlush
+import dev.agdroid.core.ReviewJson
+import dev.agdroid.core.ReviewPictures
+import dev.agdroid.core.ReviewPush
+import dev.agdroid.core.ReviewReceipt
+import dev.agdroid.core.ReviewRequest
+import dev.agdroid.core.ReviewState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+/** Проверки, чей последний набранный здесь текст мог не дойти: об этом скажет их следующий экран. */
+object ReviewLosses {
+    private val _ids = MutableStateFlow<List<String>>(emptyList())
+    val ids: StateFlow<List<String>> = _ids
+    fun note(id: String) = _ids.update { if (id in it) it else it.takeLast(31) + id }
+    fun clear(id: String) = _ids.update { it - id }
+}
+
+/**
+ * Копия проверки на телефоне (iOS `ReviewReplica`): правки видны сразу, уходят по одной и держатся, пока их не подтвердил
+ * ведущий. Владеет каналом страницы: набранное доходит и после ухода с неё.
+ *
+ * Всё состояние живёт на одном потоке — потоке [scope]; методы звать с него же. [scope] переживает экран: по нему идёт [finish].
+ */
+class ReviewReplica(private val client: PageServeClient, private val scope: CoroutineScope) {
+    class Source(val text: String, val content: ReviewContent, val pictures: ReviewPictures)
+    enum class Pause { ENDING, MOVING }
+    sealed interface Problem {
+        data class Refused(val failure: ReviewFailure) : Problem
+        data object MayBeLost : Problem
+    }
+    data class View(
+        /** Черновик, каким его видит человек: вместе с тем, что ещё не подтверждено. */
+        val draft: ReviewDraft,
+        val unsaved: Boolean,
+        val problem: Problem?,
+        /** Почему проверка сейчас не берёт ввод. */
+        val pause: Pause?,
+        val saving: Boolean,
+    )
+
+    var state: ReviewState? = null; private set
+    var source: Source? = null; private set
+    private val _view = MutableStateFlow<View?>(null)
+    /** null — ещё не прочитана. */
+    val view: StateFlow<View?> = _view
+
+    /** Отдать текст открытого редактора через [apply]; вернуть отказ, если не вышло. */
+    var saveScreen: (() -> ReviewFailure?)? = null
+    /** Есть ли в открытом редакторе текст, которого [apply] ещё не брал. */
+    var typing = false
+        set(value) { field = value; tellUnsent() }
+
+    private var refusal: ReviewFailure? = null
+    /** Почему текст редактора не сохранился на последний flush. */
+    private var unsaved: ReviewFailure? = null
+    private var lossy = false
+    /** Какой flush остановил ввод: вернёт его только resume с тем же токеном. */
+    private var paused: String? = null
+    private var flushing: String? = null
+    private var ending = false
+    private var ended = false
+    private var closing = false
+    /** Сколько раз черновик на экране менял кто-то ещё. */
+    private var outsideChanges = 0
+    private val waiting = ArrayDeque<ReviewEdit>()
+    private var sending: ReviewEdit? = null
+    private var pumping = false
+    private var told = false
+    private var telling = false
+    private val idle = mutableListOf<CompletableDeferred<Unit>>()
+
+    init { client.onReviewPush = { push -> scope.launch { receive(push) } } }
+
+    private val pause get() = when { ending -> Pause.ENDING; paused != null -> Pause.MOVING; else -> null }
+
+    private fun publish() {
+        val s = state ?: return
+        var draft = s.draft
+        sending?.let { draft = draft.applying(it) }
+        waiting.forEach { draft = draft.applying(it) }
+        val problem = refusal?.let(Problem::Refused) ?: Problem.MayBeLost.takeIf { lossy || s.review.id in ReviewLosses.ids.value }
+        // номера правок считает ведущий: показываем последний подтверждённый
+        _view.value = View(draft.copy(revision = s.draft.revision), s.unsaved, problem, pause, sending != null || waiting.isNotEmpty())
+    }
+
+    // ---- чтение
+
+    /** Прочитать проверку и её текст; IOException — канал или ведущий не дал. */
+    suspend fun load() {
+        readState()
+        val s = state!!
+        if (s.lossy) { lossy = true; publish() }
+        if (!s.readable) return
+        val pictures = withContext(Dispatchers.IO) { ReviewJson.pictures(client.fetch("pictures").body) }
+        source = read("text", s.review, pictures)
+    }
+
+    /** Перечитать diff: файлы целиком или строки вокруг правок и заметок, какие они сейчас. */
+    suspend fun loadText(whole: Boolean) {
+        val s = state ?: return
+        source = read(if (whole) "whole" else "text", s.review, source?.pictures ?: return)
+    }
+
+    private suspend fun read(part: String, review: Review, pictures: ReviewPictures) = withContext(Dispatchers.IO) {
+        val text = client.fetch(part).body.toString(Charsets.UTF_8)
+        Source(text, ReviewContent.of(text, review), pictures)
+    }
+
+    private suspend fun readState() {
+        val fresh = withContext(Dispatchers.IO) {
+            val body = client.fetch("state").body
+            try { ReviewJson.state(body) } catch (e: IllegalArgumentException) { throw IOException("not a review", e) }
+        }
+        val known = state?.draft
+        // пока читали, ведущий мог подтвердить правку новее прочитанного
+        if (known != null && fresh.draft.revision < known.revision) return
+        if (known != null && known != fresh.draft) outsideChanges++
+        state = fresh
+        publish()
+    }
+
+    private suspend fun receive(push: ReviewPush) {
+        when (push) {
+            ReviewPush.Refresh -> try { readState() } catch (_: IOException) {}
+            is ReviewPush.Flush -> {
+                saveEditor()
+                flushing = push.token
+                paused = push.token
+                publish()
+                settle()
+            }
+            is ReviewPush.Resume -> {
+                if (paused != push.token) return
+                flushing = null
+                paused = null
+                publish()
+            }
+        }
+    }
+
+    // ---- правки
+
+    /** Взять правку: на экране она сразу, к ведущему уходит следом. Отказ — правка не принята. */
+    fun apply(edit: ReviewEdit): ReviewFailure? {
+        val review = state?.review ?: return ReviewFailure.Local(Why.GONE)
+        if (client.closed) {
+            if (!ended) ReviewLosses.note(review.id)
+            publish()
+            return ReviewFailure.Local(Why.GONE)
+        }
+        if (pause != null) return ReviewFailure.Local(Why.PAUSED)
+        val content = source?.content ?: return ReviewFailure.Local(Why.UNREADABLE)
+        val checked = content.check(edit, review) ?: return when (edit) {
+            is ReviewEdit.Note -> ReviewFailure.Local(if (content.holds(edit.anchor)) Why.TOO_LONG else Why.UNREADABLE)
+            is ReviewEdit.Reply -> ReviewFailure.Local(Why.TOO_LONG)
+        }
+        refusal = null
+        lossy = false
+        ReviewLosses.clear(review.id)
+        waiting.removeAll { it.item == checked.item }
+        waiting += checked
+        publish()
+        tellUnsent()
+        send()
+        return null
+    }
+
+    /** Редактор с текстом, который не удалось сохранить, закрыт: остановленный им переход может продолжиться. */
+    fun refusedTextIsGone() { scope.launch { ask(ReviewRequest.RefusedTextGone) } }
+
+    private fun flushAnswer(): ReviewFlush {
+        (refusal ?: unsaved)?.let { return ReviewFlush.Refused(words(it)) }
+        return if (waiting.isNotEmpty()) ReviewFlush.Lost else if (state?.unsaved == true) ReviewFlush.Unsaved else ReviewFlush.Saved
+    }
+
+    // причину увидит человек у ведущего, поэтому словами agterm
+    private fun words(f: ReviewFailure) = when (f) {
+        is ReviewFailure.Refused -> f.reason
+        is ReviewFailure.Local -> when (f.why) {
+            Why.GONE -> "the connection to the review is gone"
+            Why.PAUSED -> "the review takes no change now"
+            Why.TOO_LONG -> "the text is too long"
+            Why.UNREADABLE -> "the reviewed text cannot be read"
+        }
+        else -> "the last change was not taken"
+    }
+
+    /** Отправить ответ, каким человек его сейчас видит, когда всё подтверждено; null — принят. Чужая правка его отменяет. */
+    suspend fun submit(): ReviewFailure? = ending {
+        val seen = outsideChanges
+        settled()
+        val s = state
+        when {
+            refusal != null -> refusal
+            s == null || waiting.isNotEmpty() -> ReviewFailure.Local(Why.GONE)
+            outsideChanges != seen -> ReviewFailure.Stale(s.draft.revision)
+            else -> failure(ReviewRequest.Submit(s.draft.revision)).also {
+                if (it is ReviewFailure.Stale) try { readState() } catch (_: IOException) {}
+            }
+        }
+    }
+
+    /** Отменить проверку без ответа; null — отменена. */
+    suspend fun cancel(): ReviewFailure? = ending { failure(ReviewRequest.Cancel) }
+
+    // законченная проверка ввода больше не берёт
+    private suspend fun ending(end: suspend () -> ReviewFailure?): ReviewFailure? {
+        ending = true
+        publish()
+        val failure = end()
+        ended = failure == null
+        if (failure != null) ending = false
+        publish()
+        return failure
+    }
+
+    private fun saveEditor() { unsaved = saveScreen?.invoke() }
+
+    /** Экран закрыт: дослать набранное, сказать ведущему, что больше ничего не будет, и закрыть канал. */
+    suspend fun finish() {
+        saveEditor()
+        saveScreen = null
+        closing = true
+        settled()
+        val answer = flushAnswer()
+        val id = state?.review?.id
+        if (!ended && id != null && answer != ReviewFlush.Saved && answer != ReviewFlush.Unsaved) ReviewLosses.note(id)
+        ask(ReviewRequest.Flushed(null, answer))
+        withContext(Dispatchers.IO) { client.close() }
+    }
+
+    private suspend fun failure(request: ReviewRequest): ReviewFailure? = when (val r = ask(request)) {
+        is ReviewReceipt.Done -> null
+        is ReviewReceipt.Failed -> r.failure
+        null -> ReviewFailure.Local(Why.GONE)
+    }
+
+    /** null — ответа не было. */
+    private suspend fun ask(request: ReviewRequest): ReviewReceipt? = withContext(Dispatchers.IO) {
+        try {
+            ReviewJson.receipt(client.review(ReviewJson.request(request)))
+        } catch (_: PageServeClient.TooLong) {
+            ReviewReceipt.Failed(ReviewFailure.Local(Why.TOO_LONG))
+        } catch (_: PageServeClient.Lost) {
+            null
+        } catch (e: PageServeClient.Failed) {
+            ReviewReceipt.Failed(ReviewFailure.Refused(e.message.orEmpty()))
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun send() {
+        if (pumping) return
+        pumping = true
+        scope.launch {
+            while (waiting.isNotEmpty()) {
+                val edit = waiting.removeFirst()
+                sending = edit
+                val receipt = ask(ReviewRequest.Edit(edit, state!!.draft.revision))
+                sending = null
+                if (receipt == null) { putBack(edit); break }
+                val goesOn = take(receipt, edit)
+                publish()
+                if (!goesOn) break
+            }
+            if (waiting.isNotEmpty()) ReviewLosses.note(state!!.review.id)
+            pumping = false
+            publish()
+            settle()
+            tellUnsent()
+        }
+    }
+
+    /** false — дальше отправлять некому. */
+    private suspend fun take(receipt: ReviewReceipt, edit: ReviewEdit): Boolean {
+        when (receipt) {
+            is ReviewReceipt.Done -> {
+                // состояние новее этой правки мы уже прочитали: в нём она есть, а поверх могла лечь чужая
+                if (receipt.revision < state!!.draft.revision) return true
+                confirm(edit, unsaved = false)
+                if (state!!.draft.revision != receipt.revision) try { readState() } catch (_: IOException) {}
+            }
+            is ReviewReceipt.Failed -> when (val f = receipt.failure) {
+                is ReviewFailure.NotSaved -> confirm(edit, unsaved = true)
+                is ReviewFailure.Stale -> {
+                    putBack(edit)
+                    try { readState() } catch (_: IOException) { return false }
+                }
+                else -> {
+                    refusal = f
+                    return f is ReviewFailure.Refused || f is ReviewFailure.Local
+                }
+            }
+        }
+        return true
+    }
+
+    // не принятая правка ещё впереди, если за ней не идёт более новая того же места
+    private fun putBack(edit: ReviewEdit) { if (waiting.none { it.item == edit.item }) waiting.addFirst(edit) }
+
+    private fun confirm(edit: ReviewEdit, unsaved: Boolean) { state = state!!.let { it.copy(draft = it.draft.applying(edit), unsaved = unsaved) } }
+
+    /** Держать ведущего в курсе, есть ли здесь не дошедший текст: по обрыву он решит, предупреждать ли о потере. */
+    private fun tellUnsent() {
+        if (telling) return
+        telling = true
+        scope.launch {
+            while (true) {
+                val unsent = typing || sending != null || waiting.isNotEmpty() || refusal != null
+                if (unsent == told || ask(ReviewRequest.Unsent(unsent)) == null) break
+                told = unsent
+            }
+            telling = false
+        }
+    }
+
+    private suspend fun settled() {
+        if (pumping) CompletableDeferred<Unit>().also { idle += it }.await()
+    }
+
+    private fun settle() {
+        if (pumping) return
+        idle.forEach { it.complete(Unit) }
+        idle.clear()
+        // на flush, пришедший при уходе со страницы, ответит finish
+        val token = flushing.takeUnless { closing } ?: return
+        flushing = null
+        val answer = flushAnswer()
+        scope.launch { ask(ReviewRequest.Flushed(token, answer)) }
+    }
+}
