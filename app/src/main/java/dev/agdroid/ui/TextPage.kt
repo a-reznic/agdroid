@@ -270,6 +270,7 @@ fun TextPageView(
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(android.graphics.Color.parseColor(colors.background)))) {
             if (!dead) androidx.compose.runtime.key(generation) { AndroidView(modifier = Modifier.fillMaxSize().testTag("page-text"), factory = { c ->
                 WebView(c).apply {
+                    layoutParams = fillParent()
                     settings.javaScriptEnabled = true
                     settings.blockNetworkLoads = true
                     settings.allowFileAccess = false

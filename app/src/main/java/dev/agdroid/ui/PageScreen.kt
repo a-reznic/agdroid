@@ -95,6 +95,9 @@ data class PageColors(val background: String, val foreground: String, val dark: 
 /** Тема терминала мака для страниц над ним (iOS `TerminalScreen.pageTheme`); у прочих страниц — null. */
 val LocalHostLook = androidx.compose.runtime.compositionLocalOf<dev.agdroid.core.HostLook?> { null }
 
+/** Без этого AndroidView даёт WRAP_CONTENT, а WebView считает тогда `vh` страницы нулём: `height: 100vh` схлопывается. */
+internal fun fillParent() = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+
 private fun webTheme(dark: Boolean) = if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar
 
 private fun Color.hex() = "#%06x".format(toArgb() and 0xffffff)
@@ -376,6 +379,7 @@ fun PageWeb(
                 val c = android.view.ContextThemeWrapper(base, webTheme(colors.dark))
                 themed = c
                 WebView(c).apply {
+                    layoutParams = fillParent()
                     PageProfiles.attach(this, page.page, page.persistent)
                     val scroll = dev.agdroid.core.ScrollBars((24 * c.resources.displayMetrics.density).toInt())
                     var told = false

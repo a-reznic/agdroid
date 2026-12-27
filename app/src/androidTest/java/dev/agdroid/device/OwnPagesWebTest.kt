@@ -64,6 +64,10 @@ class OwnPagesWebTest {
         }
     }
 
+    // `100vh` был нулём, и страница на весь экран оставалась пустой
+    @Test fun aPageAsTallAsTheScreen() = shows(PageSource.File("/n/a.html", null),
+        mapOf("/n/a.html" to ("text/html" to "<div style='background:rgb(200,30,30);height:100vh'></div>".toByteArray())))
+
     @Test fun markdownWithAPicture() = shows(PageSource.Markdown("/n/r.md"),
         mapOf("/n/r.md" to ("text/markdown" to "# Hi\n\n![](p.png)".toByteArray()), "/n/p.png" to ("image/png" to picture)))
 
