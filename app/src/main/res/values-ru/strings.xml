@@ -453,4 +453,20 @@
     <string name="review_js_notes">Заметки</string>
     <string name="review_js_file_note">Заметка ко всему файлу</string>
     <string name="review_js_whole">Файлы целиком</string>
+    <string name="review_old">старая %1$s</string>
+    <string name="review_old_line">старая строка %1$s</string>
+    <string name="review_old_lines">старые строки %1$s</string>
+    <string name="review_hint_line">заметка к этой строке</string>
+    <string name="review_diff_unread">Не удалось перечитать diff</string>
+    <string name="review_js_no_changes">содержимое не менялось</string>
+    <string name="review_js_gap_one">⋯ 1 строка без изменений</string>
+    <string name="review_js_gap">⋯ строк без изменений: {n}</string>
+    <string name="review_fact_unmerged">конфликт слияния, правки не показаны: нужен --diff HEAD</string>
+    <string name="review_fact_mode">права %1$s → %2$s</string>
+    <string name="review_fact_renamed">раньше %1$s</string>
+    <string name="review_fact_copied">копия %1$s</string>
+    <string name="review_fact_binary">двоичный файл</string>
+    <string name="review_fact_break_added">в конце файла добавлен перенос строки</string>
+    <string name="review_fact_no_break">в конце файла нет переноса строки</string>
+    <string name="review_fact_break_removed">в конце файла убран перенос строки</string>
 </resources>

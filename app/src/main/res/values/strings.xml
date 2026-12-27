@@ -452,4 +452,20 @@
     <string name="review_js_notes">Notes</string>
     <string name="review_js_file_note">File note</string>
     <string name="review_js_whole">Whole files</string>
+    <string name="review_old">old %1$s</string>
+    <string name="review_old_line">old line %1$s</string>
+    <string name="review_old_lines">old lines %1$s</string>
+    <string name="review_hint_line">note for this line</string>
+    <string name="review_diff_unread">The diff could not be read again</string>
+    <string name="review_js_no_changes">no content changes</string>
+    <string name="review_js_gap_one">⋯ 1 unchanged line</string>
+    <string name="review_js_gap">⋯ {n} unchanged lines</string>
+    <string name="review_fact_unmerged">unmerged file, its changes are not shown: use --diff HEAD</string>
+    <string name="review_fact_mode">mode %1$s → %2$s</string>
+    <string name="review_fact_renamed">renamed from %1$s</string>
+    <string name="review_fact_copied">copied from %1$s</string>
+    <string name="review_fact_binary">binary file</string>
+    <string name="review_fact_break_added">line break added at the end of the file</string>
+    <string name="review_fact_no_break">no line break at the end of the file</string>
+    <string name="review_fact_break_removed">line break removed at the end of the file</string>
 </resources>

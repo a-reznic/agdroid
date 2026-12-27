@@ -21,14 +21,34 @@ import kotlinx.serialization.json.putJsonObject
  * Проверка на странице из agterm (`ReviewPage.swift`, assets/review): страница рисует то, что в [state], и шлёт, что
  * сделал человек. Решает всё [ReviewModel].
  */
-class ReviewPage(val model: ReviewModel) {
+class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false) {
     /** Что после сообщения страницы остаётся сделать экрану. */
     sealed interface Step {
         data object None : Step
         /** Показать вопросы, которые не дали отправить. */
         data class Unanswered(val keys: List<String>) : Step
         data class Open(val url: String) : Step
+        /** Разложить diff заново: [whole] поменялся. */
+        data object Whole : Step
     }
+
+    /** Файлы diff показаны целиком. */
+    var whole = false
+    private var diff: ReviewDiff? = null
+    private var laidAround: Set<ReviewAnchor> = emptySet()
+
+    /** Места, строки вокруг которых diff показывает кроме самих правок. */
+    val anchors: Set<ReviewAnchor> get() = (model.review.cards.map { it.anchor } + model.draft.notes.map { it.anchor } +
+        listOfNotNull((model.editor?.target as? Target.Note)?.anchor)).toSet()
+
+    /** Есть заметка на строках, которых в показанном diff нет. */
+    val isNarrow: Boolean get() {
+        val diff = diff ?: return false
+        return !whole && anchors.any { it.lines != null && it !in laidAround && diff.row(it) == null }
+    }
+
+    /** Страница показала [diff], разложенный вокруг [around]: теперь её строки — его. */
+    fun show(diff: ReviewDiff, around: Set<ReviewAnchor>) { this.diff = diff; laidAround = around }
 
     /** На странице открыт список: «назад» сначала закрывает его. */
     var listing = false; private set
@@ -58,7 +78,8 @@ class ReviewPage(val model: ReviewModel) {
             "submit" -> if (model.submit(b("asks")) == ReviewModel.Submitted.UNANSWERED)
                 return Step.Unanswered(model.review.cards.filter { it.id in model.missing }.map { key(Target.Card(it.id)) })
             "cancel" -> model.cancel()
-            "again" -> model.saveAgain()
+            "again" -> model.saveAgain(file(0) ?: ReviewAnchor())
+            "whole" -> if (wholeFits) { whole = !whole; return Step.Whole }
             "key" -> model.disarm()
             "shown" -> listing = b("listing")
             "open" -> s("url")?.takeIf { url -> runCatching { java.net.URI(url) }.getOrNull()?.let { it.scheme?.lowercase() in WEB && it.host != null } == true }
@@ -76,10 +97,14 @@ class ReviewPage(val model: ReviewModel) {
 
     private fun target(message: JsonObject): Target? {
         (message["key"] as? JsonPrimitive)?.contentOrNull?.let { return targets[it] }
-        if (message["file"] != null) return Target.Note(ReviewAnchor())
+        fun i(k: String) = (message[k] as? JsonPrimitive)?.intOrNull
+        i("file")?.let { return file(it)?.let(Target::Note) }
+        i("row")?.let { row -> return (if ((message["change"] as? JsonPrimitive)?.booleanOrNull == true) diff?.changeAnchor(row) else diff?.anchor(row))?.let(Target::Note) }
         val lines = (message["lines"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull } ?: return null
         return if (lines.size == 2) Target.Note(ReviewAnchor(lines = ReviewLines(lines[0], lines[1]))) else null
     }
+
+    private fun file(index: Int): ReviewAnchor? = diff.let { d -> if (d == null) ReviewAnchor() else d.files.getOrNull(index)?.let { ReviewAnchor(path = it.path) } }
 
     // ---- на страницу
 
@@ -97,7 +122,10 @@ class ReviewPage(val model: ReviewModel) {
         fun label(button: ReviewModel.Alert.Button, plain: Int) = say(alert?.label.takeIf { alert?.button == button } ?: UiText.of(plain))
         return buildJsonObject {
             // под последней из своих строк; то, что про весь файл, — сверху
-            putJsonArray("items") { items.sortedBy { it.anchor.lines?.last ?: -1 }.forEach { add(json(it, say)) } }
+            putJsonArray("items") {
+                items.sortedWith(compareBy({ diff?.file(it.anchor) ?: 0 }, { (if (diff != null) diff?.row(it.anchor) else it.anchor.lines?.last) ?: -1 }))
+                    .forEach { add(json(it, say)) }
+            }
             putJsonObject("bar") {
                 put("notes", draft.notes.size)
                 put("cards", model.review.cards.size)
@@ -109,8 +137,8 @@ class ReviewPage(val model: ReviewModel) {
                 put("saving", model.isSaving)
                 put("submit", label(ReviewModel.Alert.Button.SUBMIT, R.string.review_submit))
                 put("cancel", label(ReviewModel.Alert.Button.CANCEL, R.string.review_cancel))
-                put("whole", false)
-                put("wholeFits", false)
+                put("whole", whole)
+                put("wholeFits", wholeFits)
             }
             model.pause?.let { put("pause", it.name) }
             put("flushes", flushes)
@@ -121,15 +149,27 @@ class ReviewPage(val model: ReviewModel) {
     private fun json(item: Item, say: (UiText) -> String) = buildJsonObject {
         val reply = model.shown(item.target)
         val lines = item.anchor.lines
-        val place = lines?.let { say(UiText.of(if (it.first == it.last) R.string.review_line else R.string.review_lines, it.label)) }
+        val old = item.anchor.side == ReviewSide.OLD
+        val place = lines?.let { say(UiText.of(when {
+            it.first == it.last -> if (old) R.string.review_old_line else R.string.review_line
+            else -> if (old) R.string.review_old_lines else R.string.review_lines
+        }, it.label)) }
+        val row = diff?.row(item.anchor)
+        val exact = row != null && diff?.anchor(row) == item.anchor
         put("key", key(item.target))
         put("kind", when (item.card?.kind) {
             ReviewCard.Kind.QUESTION -> "question"; ReviewCard.Kind.REMARK -> "remark"; ReviewCard.Kind.CHANGE -> "change"; null -> "note"
         })
-        put("short", lines?.label ?: say(UiText.of(R.string.review_file)))
-        place?.let { put("place", it) }
+        put("short", when { lines == null -> say(UiText.of(R.string.review_file)); old -> say(UiText.of(R.string.review_old, lines.label)); else -> lines.label })
+        // без своей строки на странице одно место не говорит, в каком оно файле
+        (if (place != null && diff != null && row == null) "${item.anchor.path}, $place" else place)?.let { put("place", it) }
+        diff?.let { d ->
+            item.anchor.path?.let { put("path", it) }
+            put("file", d.file(item.anchor) ?: 0)
+            row?.let { put("row", it) }
+        }
         lines?.let { putJsonArray("lines") { add(it.first); add(it.last) } }
-        put("exact", false)
+        put("exact", exact)
         put("text", reply.text)
         put("none", reply.none)
         putJsonArray("picks") { item.card?.options?.forEachIndexed { i, o -> if (o.label in reply.picks) add(i) } }
@@ -139,6 +179,7 @@ class ReviewPage(val model: ReviewModel) {
             item.card?.kind == ReviewCard.Kind.QUESTION -> UiText.of(R.string.review_hint_answer)
             item.card != null -> UiText.of(R.string.review_hint_reply)
             place == null -> UiText.of(R.string.review_hint_file)
+            exact -> UiText.of(R.string.review_hint_line)
             else -> UiText.of(R.string.review_hint_note, place)
         }))
         item.card?.let { put("card", it.id) }
@@ -150,7 +191,7 @@ class ReviewPage(val model: ReviewModel) {
     companion object {
         private val WEB = setOf("http", "https")
         /** Больше этого не подсвечиваем (agterm `TextPage.maxHighlightBytes`). */
-        private const val MAX_HIGHLIGHT_BYTES = 256 shl 10
+        const val MAX_HIGHLIGHT_BYTES = 256 shl 10
 
         private fun key(target: Target) = when (target) {
             is Target.Card -> "card ${target.id}"
@@ -161,13 +202,36 @@ class ReviewPage(val model: ReviewModel) {
         fun message(text: String?): JsonObject? = runCatching { Json.parseToJsonElement(text.orEmpty()) as? JsonObject }.getOrNull()
 
         /** Документ, каким страница его раскладывает. */
-        fun content(review: Review, document: ReviewContent.Document, pictures: ReviewPictures): String = buildJsonObject {
+        fun content(review: Review, document: ReviewContent.Document, pictures: ReviewPictures): String = content(review, pictures) {
             val markdown = MarkdownPage.isMarkdown(review.path)
             val text = document.lines.joinToString("\n")
             put("format", if (markdown) "markdown" else "text")
             put("text", text)
-            put("strip", false) // кнопки рисует сама страница
             if (!markdown && text.toByteArray().size <= MAX_HIGHLIGHT_BYTES) TextPage.grammar(review.path)?.let { put("language", it) }
+        }
+
+        fun content(review: Review, diff: ReviewDiff, pictures: ReviewPictures, say: (UiText) -> String): String = content(review, pictures) {
+            put("format", "diff")
+            put("text", diff.text)
+            putJsonArray("files") {
+                diff.files.forEach { file ->
+                    add(buildJsonObject {
+                        put("path", file.path)
+                        put("status", file.status.letter)
+                        putJsonArray("facts") { file.facts.forEach { add(say(it)) } }
+                        file.language?.let { put("language", it) }
+                        put("row", file.row)
+                        putJsonArray("numbers") { file.lines.forEach { add(it.old); add(it.new) } }
+                        putJsonArray("gaps") { diff.gaps(file).forEach { (after, count) -> add(after); add(count) } }
+                        putJsonArray("words") { diff.words(file).forEach { add(it.row); add(it.from); add(it.to) } }
+                    })
+                }
+            }
+        }
+
+        private fun content(review: Review, pictures: ReviewPictures, body: JsonObjectBuilder.() -> Unit): String = buildJsonObject {
+            body()
+            put("strip", false) // кнопки рисует сама страница
             putJsonObject("cards") { review.cards.forEach { put(it.id, card(it)) } }
             putPictures("pictures", pictures.cards)
             putPictures("images", pictures.document)

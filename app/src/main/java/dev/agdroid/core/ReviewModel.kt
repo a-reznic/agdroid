@@ -61,6 +61,8 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
     /** Отправку или отмену ведущий ещё не подтвердил. */
     var ending = false; private set
     private var refusal: ReviewFailure? = null
+    /** Что не вышло у самого экрана; видно до следующей правки. */
+    private var report: UiText? = null
     /** Черновик не взял текст открытого редактора: это могло остановить переход на другой экран. */
     private var wasRefused = false
     private var alertJob: Job? = null
@@ -93,7 +95,7 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
     val problem: UiText? get() = when (pause) {
         ReviewView.Pause.ENDING -> UiText.of(R.string.review_ending)
         ReviewView.Pause.MOVING -> UiText.of(R.string.review_moving)
-        null -> refusal?.text() ?: when (val p = holder.view.value?.problem) {
+        null -> refusal?.text() ?: report ?: when (val p = holder.view.value?.problem) {
             is ReviewView.Problem.Refused -> p.failure.text()
             ReviewView.Problem.MayBeLost -> UiText.of(R.string.review_may_be_lost)
             null -> null
@@ -112,15 +114,21 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
     /** false — черновик правку не взял; ту, которую не принял диск ведущего, он взял. */
     private fun send(edit: ReviewEdit): Boolean {
         refusal = null
+        report = null
         if (pause != null) return false
         refusal = holder.apply(edit).takeIf { it !is ReviewFailure.NotSaved }
         readDraft()
         return refusal == null
     }
 
-    /** Повторить то, что не принял диск: черновик это держит, поэтому подойдёт любая правка, и та же самая тоже. */
-    fun saveAgain() {
-        send(ReviewEdit.Note(ReviewAnchor(), draft.note(ReviewAnchor()).orEmpty()))
+    fun report(problem: UiText) {
+        report = problem
+        onChange()
+    }
+
+    /** Повторить то, что не принял диск: черновик это держит, поэтому подойдёт любая правка, и та же заметка на [file] тоже. */
+    fun saveAgain(file: ReviewAnchor) {
+        send(ReviewEdit.Note(file, draft.note(file).orEmpty()))
         onChange()
     }
 

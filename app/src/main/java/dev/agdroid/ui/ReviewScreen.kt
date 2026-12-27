@@ -40,7 +40,9 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.agdroid.R
 import dev.agdroid.core.PageOrigin
+import dev.agdroid.core.ReviewAnchor
 import dev.agdroid.core.ReviewContent
+import dev.agdroid.core.ReviewDiff
 import dev.agdroid.core.ReviewFailure
 import dev.agdroid.core.ReviewModel
 import dev.agdroid.core.ReviewPage
@@ -92,6 +94,13 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
     private var flushes = 0
     private var flushed = 0
     private var closed = false
+    /** В [replica] лежат файлы diff целиком: строки вокруг правок выбираем сами. */
+    private var holdsWhole = false
+    private var layingOut = false
+    /** Вокруг чего diff раскладывали в последний раз: место, которого в нём нет, пробуем один раз. */
+    private var widened: Set<ReviewAnchor> = emptySet()
+    /** Раскладка, которую странице уже отдали, но она её ещё не нарисовала. */
+    private var given: ReviewDiff? = null
     /** Последняя сдача набранного: экран закрыт. */
     private var parting: Deferred<ReviewFailure?>? = null
 
@@ -104,6 +113,8 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
         val load = ++loads
         filled = false
         showing = false
+        layingOut = false
+        given = null
         loading = true
         failure = null
         onLoad(WebLoad("loading"))
@@ -138,17 +149,17 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return UiText.of(R.string.review_old_webview)
         val content = replica.source?.content ?: return UiText.of(R.string.review_unreadable)
-        // diff и HTML — следующие этапы; телефон таких проверок пока и не просит
-        if (content !is ReviewContent.Document || state.review.kind != dev.agdroid.core.ReviewKind.DOCUMENT)
+        // HTML — следующий этап; телефон таких проверок пока и не просит
+        if (state.review.kind == dev.agdroid.core.ReviewKind.HTML)
             return UiText.of(R.string.page_unsupported, state.review.kind.name.lowercase())
-        page = ReviewPage(model)
+        page = ReviewPage(model, wholeFits = content is ReviewContent.Diff && state.wholeFits)
         return null
     }
 
     private fun shell(): String {
         fun asset(name: String) = ctx.assets.open(name).bufferedReader().use { it.readText() }
         return ReviewPage.shell(asset("markdown/page.css") + "\n" + asset("review/review.css"), css(),
-            listOf("markdown/markdown-it-14.1.0.min.js", "markdown/highlight-11.11.1.min.js", "review/shared.js", "review/document.js").map(::asset),
+            listOf("markdown/markdown-it-14.1.0.min.js", "markdown/highlight-11.11.1.min.js", "review/shared.js", "review/document.js", "review/diff.js").map(::asset),
             WORDS.mapValues { (_, id) -> ctx.getString(id) }, nonce = java.util.UUID.randomUUID().toString().replace("-", ""))
     }
 
@@ -201,6 +212,7 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
         inner = model?.editor != null || page?.listing == true
         notice = model?.let { it.alert?.label ?: it.problem }
         push()
+        if (page?.let { it.isNarrow && it.anchors != widened } == true) layOut()
     }
 
     fun wear(next: PageColors) {
@@ -216,8 +228,17 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
 
     private fun take(message: JsonObject) {
         when (val what = (message["do"] as? JsonPrimitive)?.contentOrNull) {
-            "ready" -> fill()
-            "filled" -> { filled = true; showing = true; loading = false; onLoad(WebLoad("loaded")); changed() }
+            "ready" -> scope.launch { fill() }
+            "filled" -> {
+                given?.let { page?.show(it, widened) }
+                given = null
+                layingOut = false
+                filled = true;
+                showing = true
+                loading = false
+                onLoad(WebLoad("loaded"))
+                changed()
+            }
             "failed" -> fail(UiText.raw((message["text"] as? JsonPrimitive)?.contentOrNull.orEmpty()))
             else -> {
                 val page = page ?: return
@@ -231,18 +252,53 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
                         tell("agtermReview.unanswered(${kotlinx.serialization.json.JsonArray(step.keys.map(::JsonPrimitive))})")
                     }
                     is ReviewPage.Step.Open -> link = Uri.parse(step.url)
+                    ReviewPage.Step.Whole -> layOut()
                 }
             }
         }
     }
 
-    private fun fill() {
+    /** Отдать странице текст; diff — как сейчас просят: целиком или вокруг правок и заметок. */
+    private suspend fun fill() {
         val source = replica.source ?: return
-        val review = replica.state?.review ?: return
+        val page = page ?: return
+        val load = loads
+        val review = page.model.review
+        val whole = page.whole
+        val around = page.anchors
+        val (diff, content) = withContext(Dispatchers.Default) {
+            when (val c = source.content) {
+                is ReviewContent.Document -> null to ReviewPage.content(review, c, source.pictures)
+                is ReviewContent.Diff -> ReviewDiff(if (whole) c.patch else c.patch.view(around)).let { it to ReviewPage.content(review, it, source.pictures) { t -> t.get(ctx) } }
+            }
+        }
+        if (load != loads || closed) return
+        widened = around
+        given = diff
+        filled = false
+        web?.evaluateJavascript("agdroidLoad($content)", null)
+    }
+
+    /** Показать diff с другими строками; набранное и место на странице остаются. */
+    private fun layOut() {
+        val page = page ?: return
+        if (layingOut || !filled) return
+        layingOut = true
         val load = loads
         scope.launch {
-            val content = withContext(Dispatchers.Default) { ReviewPage.content(review, source.content as ReviewContent.Document, source.pictures) }
-            if (load == loads && !closed) web?.evaluateJavascript("agdroidLoad($content)", null)
+            // целиком файлы лежат у ведущего, там же и строки вокруг новых заметок
+            if (!holdsWhole) try {
+                replica.loadText(page.whole)
+                holdsWhole = page.whole
+            } catch (_: java.io.IOException) {
+                page.whole = false
+                if (load != loads) return@launch
+                layingOut = false
+                widened = page.anchors
+                page.model.report(UiText.of(R.string.review_diff_unread))
+                return@launch
+            }
+            if (load == loads && !closed) fill()
         }
     }
 
@@ -317,6 +373,7 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
             "Not saved, try again" to R.string.review_js_again, "Saving" to R.string.review_js_saving,
             "Files" to R.string.review_js_files, "Contents" to R.string.review_js_contents, "Inbox" to R.string.review_js_inbox,
             "Notes" to R.string.review_js_notes, "File note" to R.string.review_js_file_note, "Whole files" to R.string.review_js_whole,
+            "no content changes" to R.string.review_js_no_changes, "⋯ 1 unchanged line" to R.string.review_js_gap_one, "⋯ {n} unchanged lines" to R.string.review_js_gap,
         )
     }
 }
