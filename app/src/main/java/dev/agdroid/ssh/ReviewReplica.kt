@@ -7,12 +7,16 @@ import dev.agdroid.core.ReviewEdit
 import dev.agdroid.core.ReviewFailure
 import dev.agdroid.core.ReviewFailure.Why
 import dev.agdroid.core.ReviewFlush
+import dev.agdroid.core.ReviewHolder
 import dev.agdroid.core.ReviewJson
 import dev.agdroid.core.ReviewPictures
 import dev.agdroid.core.ReviewPush
 import dev.agdroid.core.ReviewReceipt
 import dev.agdroid.core.ReviewRequest
 import dev.agdroid.core.ReviewState
+import dev.agdroid.core.ReviewView
+import dev.agdroid.core.ReviewView.Pause
+import dev.agdroid.core.ReviewView.Problem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,33 +41,16 @@ object ReviewLosses {
  *
  * Всё состояние живёт на одном потоке — потоке [scope]; методы звать с него же. [scope] переживает экран: по нему идёт [finish].
  */
-class ReviewReplica(private val client: PageServeClient, private val scope: CoroutineScope) {
+class ReviewReplica(private val client: PageServeClient, private val scope: CoroutineScope) : ReviewHolder {
     class Source(val text: String, val content: ReviewContent, val pictures: ReviewPictures)
-    enum class Pause { ENDING, MOVING }
-    sealed interface Problem {
-        data class Refused(val failure: ReviewFailure) : Problem
-        data object MayBeLost : Problem
-    }
-    data class View(
-        /** Черновик, каким его видит человек: вместе с тем, что ещё не подтверждено. */
-        val draft: ReviewDraft,
-        val unsaved: Boolean,
-        val problem: Problem?,
-        /** Почему проверка сейчас не берёт ввод. */
-        val pause: Pause?,
-        val saving: Boolean,
-    )
-
     var state: ReviewState? = null; private set
     var source: Source? = null; private set
-    private val _view = MutableStateFlow<View?>(null)
-    /** null — ещё не прочитана. */
-    val view: StateFlow<View?> = _view
+    private val _view = MutableStateFlow<ReviewView?>(null)
+    override val view: StateFlow<ReviewView?> = _view
 
     /** Отдать текст открытого редактора через [apply]; вернуть отказ, если не вышло. */
-    var saveScreen: (() -> ReviewFailure?)? = null
-    /** Есть ли в открытом редакторе текст, которого [apply] ещё не брал. */
-    var typing = false
+    var saveScreen: (suspend () -> ReviewFailure?)? = null
+    override var typing = false
         set(value) { field = value; tellUnsent() }
 
     private var refusal: ReviewFailure? = null
@@ -73,6 +60,8 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
     /** Какой flush остановил ввод: вернёт его только resume с тем же токеном. */
     private var paused: String? = null
     private var flushing: String? = null
+    /** Flush, на который экран ещё не отдал свой текст. */
+    private var asked: String? = null
     private var ending = false
     private var ended = false
     private var closing = false
@@ -96,7 +85,7 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
         waiting.forEach { draft = draft.applying(it) }
         val problem = refusal?.let(Problem::Refused) ?: Problem.MayBeLost.takeIf { lossy || s.review.id in ReviewLosses.ids.value }
         // номера правок считает ведущий: показываем последний подтверждённый
-        _view.value = View(draft.copy(revision = s.draft.revision), s.unsaved, problem, pause, sending != null || waiting.isNotEmpty())
+        _view.value = ReviewView(draft.copy(revision = s.draft.revision), s.unsaved, problem, pause, sending != null || waiting.isNotEmpty())
     }
 
     // ---- чтение
@@ -139,13 +128,17 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
         when (push) {
             ReviewPush.Refresh -> try { readState() } catch (_: IOException) {}
             is ReviewPush.Flush -> {
+                asked = push.token
                 saveEditor()
+                if (asked != push.token) return
+                asked = null
                 flushing = push.token
                 paused = push.token
                 publish()
                 settle()
             }
             is ReviewPush.Resume -> {
+                if (asked == push.token) asked = null
                 if (paused != push.token) return
                 flushing = null
                 paused = null
@@ -157,7 +150,7 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
     // ---- правки
 
     /** Взять правку: на экране она сразу, к ведущему уходит следом. Отказ — правка не принята. */
-    fun apply(edit: ReviewEdit): ReviewFailure? {
+    override fun apply(edit: ReviewEdit): ReviewFailure? {
         val review = state?.review ?: return ReviewFailure.Local(Why.GONE)
         if (client.closed) {
             if (!ended) ReviewLosses.note(review.id)
@@ -181,8 +174,7 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
         return null
     }
 
-    /** Редактор с текстом, который не удалось сохранить, закрыт: остановленный им переход может продолжиться. */
-    fun refusedTextIsGone() { scope.launch { ask(ReviewRequest.RefusedTextGone) } }
+    override fun refusedTextIsGone() { scope.launch { ask(ReviewRequest.RefusedTextGone) } }
 
     private fun flushAnswer(): ReviewFlush {
         (refusal ?: unsaved)?.let { return ReviewFlush.Refused(words(it)) }
@@ -197,6 +189,7 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
             Why.PAUSED -> "the review takes no change now"
             Why.TOO_LONG -> "the text is too long"
             Why.UNREADABLE -> "the reviewed text cannot be read"
+            Why.NO_ANSWER -> "The last text you typed may be missing"
         }
         else -> "the last change was not taken"
     }
@@ -230,7 +223,7 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
         return failure
     }
 
-    private fun saveEditor() { unsaved = saveScreen?.invoke() }
+    private suspend fun saveEditor() { unsaved = saveScreen?.invoke() }
 
     /** Экран закрыт: дослать набранное, сказать ведущему, что больше ничего не будет, и закрыть канал. */
     suspend fun finish() {

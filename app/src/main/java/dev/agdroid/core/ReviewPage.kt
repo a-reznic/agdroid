@@ -1,0 +1,213 @@
+package dev.agdroid.core
+
+import dev.agdroid.R
+import dev.agdroid.core.ReviewModel.Target
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * Проверка на странице из agterm (`ReviewPage.swift`, assets/review): страница рисует то, что в [state], и шлёт, что
+ * сделал человек. Решает всё [ReviewModel].
+ */
+class ReviewPage(val model: ReviewModel) {
+    /** Что после сообщения страницы остаётся сделать экрану. */
+    sealed interface Step {
+        data object None : Step
+        /** Показать вопросы, которые не дали отправить. */
+        data class Unanswered(val keys: List<String>) : Step
+        data class Open(val url: String) : Step
+    }
+
+    /** На странице открыт список: «назад» сначала закрывает его. */
+    var listing = false; private set
+    private var leave: Int? = null
+    private var targets: Map<String, Target> = emptyMap()
+
+    // ---- со страницы
+
+    /** Сообщение о редакторе, который уже закрыт, опоздало и ничего не меняет. */
+    fun take(message: JsonObject): Step {
+        fun s(k: String) = (message[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        fun i(k: String) = (message[k] as? JsonPrimitive)?.intOrNull
+        fun b(k: String) = (message[k] as? JsonPrimitive)?.booleanOrNull ?: false
+        val open = i("editor") != null && model.editor?.id == i("editor")
+        when (s("do")) {
+            "write" -> target(message)?.let(model::open)
+            "typed" -> hear(i("editor"), s("text"))
+            "save" -> {
+                val heard = hear(i("editor"), s("text"))
+                // номер — страница ждёт, пока редактор закроется, чтобы перейти к другому месту
+                val leaves = i("leave")?.also { leave = it }
+                if (heard) { if (leaves != null) model.leave() else model.save() }
+            }
+            "cancelEdit" -> if (open) model.cancelEditor()
+            "delete" -> if (open) model.deleteText()
+            "choose" -> s("card")?.let(model.review::card)?.let { card -> i("index")?.let { model.choose(it, card) } }
+            "submit" -> if (model.submit(b("asks")) == ReviewModel.Submitted.UNANSWERED)
+                return Step.Unanswered(model.review.cards.filter { it.id in model.missing }.map { key(Target.Card(it.id)) })
+            "cancel" -> model.cancel()
+            "again" -> model.saveAgain()
+            "key" -> model.disarm()
+            "shown" -> listing = b("listing")
+            "open" -> s("url")?.takeIf { url -> runCatching { java.net.URI(url) }.getOrNull()?.let { it.scheme?.lowercase() in WEB && it.host != null } == true }
+                ?.let { return Step.Open(it) }
+        }
+        return Step.None
+    }
+
+    /** Текст редактора [editor], какой он на странице сейчас; false — этот редактор уже закрыт. */
+    fun hear(editor: Int?, text: String?): Boolean {
+        if (editor == null || text == null || model.editor?.id != editor) return false
+        model.typed(text)
+        return true
+    }
+
+    private fun target(message: JsonObject): Target? {
+        (message["key"] as? JsonPrimitive)?.contentOrNull?.let { return targets[it] }
+        if (message["file"] != null) return Target.Note(ReviewAnchor())
+        val lines = (message["lines"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull } ?: return null
+        return if (lines.size == 2) Target.Note(ReviewAnchor(lines = ReviewLines(lines[0], lines[1]))) else null
+    }
+
+    // ---- на страницу
+
+    private class Item(val target: Target, val anchor: ReviewAnchor, val card: ReviewCard?)
+
+    /** Всё, кроме самого документа. [flushes] — последняя законченная сдача текста; [say] переводит строки. */
+    fun state(flushes: Int, say: (UiText) -> String): String {
+        val draft = model.draft
+        val items = model.review.cards.map { Item(Target.Card(it.id), it.anchor, it) } +
+            draft.notes.map { Item(Target.Note(it.anchor), it.anchor, null) } +
+            // новая заметка живёт только в редакторе
+            listOfNotNull((model.editor?.target as? Target.Note)?.takeIf { draft.note(it.anchor) == null }?.let { Item(it, it.anchor, null) })
+        targets = items.associate { key(it.target) to it.target }
+        val alert = model.alert
+        fun label(button: ReviewModel.Alert.Button, plain: Int) = say(alert?.label.takeIf { alert?.button == button } ?: UiText.of(plain))
+        return buildJsonObject {
+            // под последней из своих строк; то, что про весь файл, — сверху
+            putJsonArray("items") { items.sortedBy { it.anchor.lines?.last ?: -1 }.forEach { add(json(it, say)) } }
+            putJsonObject("bar") {
+                put("notes", draft.notes.size)
+                put("cards", model.review.cards.size)
+                put("unanswered", draft.unanswered(model.review).size)
+                put("open", draft.blocking(model.review).size)
+                alert?.let { put("alert", if (it.button == ReviewModel.Alert.Button.CANCEL) "cancel" else "submit") }
+                model.problem?.let { put("problem", say(it)) }
+                put("unsaved", model.unsaved)
+                put("saving", model.isSaving)
+                put("submit", label(ReviewModel.Alert.Button.SUBMIT, R.string.review_submit))
+                put("cancel", label(ReviewModel.Alert.Button.CANCEL, R.string.review_cancel))
+                put("whole", false)
+                put("wholeFits", false)
+            }
+            model.pause?.let { put("pause", it.name) }
+            put("flushes", flushes)
+            leave?.let { put("leave", it) }
+        }.toString()
+    }
+
+    private fun json(item: Item, say: (UiText) -> String) = buildJsonObject {
+        val reply = model.shown(item.target)
+        val lines = item.anchor.lines
+        val place = lines?.let { say(UiText.of(if (it.first == it.last) R.string.review_line else R.string.review_lines, it.label)) }
+        put("key", key(item.target))
+        put("kind", when (item.card?.kind) {
+            ReviewCard.Kind.QUESTION -> "question"; ReviewCard.Kind.REMARK -> "remark"; ReviewCard.Kind.CHANGE -> "change"; null -> "note"
+        })
+        put("short", lines?.label ?: say(UiText.of(R.string.review_file)))
+        place?.let { put("place", it) }
+        lines?.let { putJsonArray("lines") { add(it.first); add(it.last) } }
+        put("exact", false)
+        put("text", reply.text)
+        put("none", reply.none)
+        putJsonArray("picks") { item.card?.options?.forEachIndexed { i, o -> if (o.label in reply.picks) add(i) } }
+        put("open", item.card?.let { !model.draft.isAnswered(it) } ?: false)
+        put("missing", item.card?.let { it.id in model.missing } ?: false)
+        put("hint", say(when {
+            item.card?.kind == ReviewCard.Kind.QUESTION -> UiText.of(R.string.review_hint_answer)
+            item.card != null -> UiText.of(R.string.review_hint_reply)
+            place == null -> UiText.of(R.string.review_hint_file)
+            else -> UiText.of(R.string.review_hint_note, place)
+        }))
+        item.card?.let { put("card", it.id) }
+        model.editor?.takeIf { it.target == item.target }?.let {
+            putJsonObject("editing") { put("id", it.id); put("text", it.text); put("isNew", it.isNew) }
+        }
+    }
+
+    companion object {
+        private val WEB = setOf("http", "https")
+        /** Больше этого не подсвечиваем (agterm `TextPage.maxHighlightBytes`). */
+        private const val MAX_HIGHLIGHT_BYTES = 256 shl 10
+
+        private fun key(target: Target) = when (target) {
+            is Target.Card -> "card ${target.id}"
+            is Target.Note -> target.anchor.let { "note ${it.side?.name.orEmpty()} ${it.lines?.label.orEmpty()} ${it.path.orEmpty()}" }
+        }
+
+        /** Сообщение страницы; null — не её. */
+        fun message(text: String?): JsonObject? = runCatching { Json.parseToJsonElement(text.orEmpty()) as? JsonObject }.getOrNull()
+
+        /** Документ, каким страница его раскладывает. */
+        fun content(review: Review, document: ReviewContent.Document, pictures: ReviewPictures): String = buildJsonObject {
+            val markdown = MarkdownPage.isMarkdown(review.path)
+            val text = document.lines.joinToString("\n")
+            put("format", if (markdown) "markdown" else "text")
+            put("text", text)
+            put("strip", false) // кнопки рисует сама страница
+            if (!markdown && text.toByteArray().size <= MAX_HIGHLIGHT_BYTES) TextPage.grammar(review.path)?.let { put("language", it) }
+            putJsonObject("cards") { review.cards.forEach { put(it.id, card(it)) } }
+            putPictures("pictures", pictures.cards)
+            putPictures("images", pictures.document)
+        }.toString()
+
+        private fun card(card: ReviewCard): JsonElement = buildJsonObject {
+            put("text", card.text)
+            put("multi", card.multi)
+            put("options", buildJsonArray {
+                card.options.forEach { add(buildJsonObject { put("label", it.label); put("description", it.description); put("recommended", it.recommended) }) }
+            })
+        }
+
+        private fun JsonObjectBuilder.putPictures(name: String, pictures: Map<String, ByteArray>) = putJsonObject(name) {
+            pictures.forEach { (reference, data) -> mime(data)?.let { put(reference, "data:$it;base64," + java.util.Base64.getEncoder().encodeToString(data)) } }
+        }
+
+        /** Вид картинки по её началу: прислать могли что угодно. */
+        private fun mime(data: ByteArray): String? {
+            val head = String(data, 0, minOf(12, data.size), Charsets.ISO_8859_1)
+            return when {
+                head.startsWith("\u0089PNG\r\n\u001a\n") -> "image/png"
+                head.startsWith("\u00ff\u00d8\u00ff") -> "image/jpeg"
+                head.startsWith("GIF87a") || head.startsWith("GIF89a") -> "image/gif"
+                head.startsWith("RIFF") && head.endsWith("WEBP") -> "image/webp"
+                else -> null
+            }
+        }
+
+        /**
+         * Пустая страница, которую заполняют скрипты. Проверяемый текст в неё не входит: он приходит данными, а разметку
+         * markdown-it собирает без HTML. Исполняются только свои скрипты с [nonce], сети нет. [words] — перевод строк страницы.
+         */
+        fun shell(style: String, theme: String, scripts: List<String>, words: Map<String, String>, nonce: String): String {
+            val dictionary = JsonObject(words.mapValues { JsonPrimitive(it.value) }).toString().replace("<", "\\u003c")
+            val js = (listOf("const agdroidWords = $dictionary;") + scripts).joinToString("") { "<script nonce=\"$nonce\">$it</script>" }
+            return "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; " +
+                "style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; script-src 'nonce-$nonce'\">" +
+                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style id=\"agterm-theme\">$theme</style><style>$style</style></head>" +
+                "<body><div id=\"sheet\"></div>$js</body></html>"
+        }
+    }
+}

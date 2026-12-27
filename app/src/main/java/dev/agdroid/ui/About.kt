@@ -34,7 +34,7 @@ import dev.agdroid.R
 data class License(val name: String, val license: String, val url: String, val asset: String)
 
 val LICENSES = listOf(
-    License("agterm render.js, page.css, text.js", "MIT, © 2026 Umputun", "https://github.com/umputun/agterm", "markdown/agterm-render.LICENSE"),
+    License("agterm render.js, page.css, text.js, review", "MIT, © 2026 Umputun", "https://github.com/umputun/agterm", "markdown/agterm-render.LICENSE"),
     License("Termux terminal-emulator, terminal-view (modified)", "Apache License 2.0", "https://github.com/termux/termux-app", "licenses/apache-2.0.txt"),
     License("ConnectBot sshlib", "Apache License 2.0", "https://github.com/connectbot/sshlib", "licenses/apache-2.0.txt"),
     License("ZXing core", "Apache License 2.0", "https://github.com/zxing/zxing", "licenses/apache-2.0.txt"),

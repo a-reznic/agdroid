@@ -1,5 +1,6 @@
 package dev.agdroid.core
 
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -112,10 +113,10 @@ data class ReviewDraft(val revision: Int = 0, val notes: List<ReviewNote> = empt
 
     fun isAnswered(card: ReviewCard) = replies[card.id]?.isAnswer == true
 
+    fun unanswered(review: Review) = review.cards.filter { it.kind == ReviewCard.Kind.QUESTION && !isAnswered(it) }
+
     /** Вопросы, которые не дают отправить: без ответа и без заметки на весь файл, которая объясняет почему. */
-    fun blocking(review: Review) = review.cards.filter {
-        it.kind == ReviewCard.Kind.QUESTION && !isAnswered(it) && note(ReviewAnchor(path = it.anchor.path)) == null
-    }
+    fun blocking(review: Review) = unanswered(review).filter { note(ReviewAnchor(path = it.anchor.path)) == null }
 
     /** Есть ли что терять при отмене. */
     val holdsInput get() = notes.isNotEmpty() || replies.values.any { it.isAnswer && !it.seeded }
@@ -176,7 +177,34 @@ sealed interface ReviewFailure {
     /** Отказ самого телефона, до ведущего не дошло. */
     data class Local(val why: Why) : ReviewFailure
 
-    enum class Why { GONE, PAUSED, TOO_LONG, UNREADABLE }
+    enum class Why { GONE, PAUSED, TOO_LONG, UNREADABLE, NO_ANSWER }
+}
+
+/** Черновик, каким его видит экран: вместе с тем, что ведущий ещё не подтвердил. */
+data class ReviewView(
+    val draft: ReviewDraft,
+    val unsaved: Boolean = false,
+    val problem: Problem? = null,
+    /** Почему проверка сейчас не берёт ввод. */
+    val pause: Pause? = null,
+    val saving: Boolean = false,
+) {
+    enum class Pause { ENDING, MOVING }
+    sealed interface Problem {
+        data class Refused(val failure: ReviewFailure) : Problem
+        data object MayBeLost : Problem
+    }
+}
+
+/** Кто держит черновик для экрана (agterm `ReviewHolder`). */
+interface ReviewHolder {
+    /** null — ещё не прочитан. */
+    val view: StateFlow<ReviewView?>
+    /** Есть ли в открытом редакторе текст, которого [apply] ещё не брал. */
+    var typing: Boolean
+    fun apply(edit: ReviewEdit): ReviewFailure?
+    /** Редактор с текстом, который не удалось сохранить, закрыт: остановленный им переход может продолжиться. */
+    fun refusedTextIsGone()
 }
 
 /** Чем закончилась просьба ведущего отдать всё набранное. */

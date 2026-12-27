@@ -7,10 +7,14 @@ import dev.agdroid.core.Presentation
 import dev.agdroid.core.Presentation.Frame
 import dev.agdroid.core.PresentationPage
 import dev.agdroid.core.Remote
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.io.OutputStream
 import java.util.UUID
 import kotlin.concurrent.thread
@@ -321,6 +325,8 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
         val forward: PhoneForward? = null,
         /** Мак не дал проброс и после обновления ключа. */
         val forwardRefused: Boolean = false,
+        /** Проверка документа: её экран читает и пишет через неё, а не через [client]. */
+        val review: ReviewReplica? = null,
     )
 
     @Volatile var enabled = false
@@ -335,6 +341,9 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
     private val connLock = Object()
     @Volatile private var conn: HostConnection? = null
     @Volatile private var closed = false
+    /** Поток проверок; переживает экран: по нему досылается последнее набранное. */
+    private val reviews by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    private val saves = java.util.concurrent.CopyOnWriteArraySet<java.util.concurrent.CountDownLatch>()
 
     private fun host(): HostConnection = synchronized(connLock) {
         if (closed) throw java.io.IOException("closed")
@@ -398,7 +407,10 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
                 host().pageServe(page.token) { lost(page.page) }
             } catch (_: Exception) { null }
             if (client == null) return@thread lost(page.page)
-            update(page.page) { it.copy(client = client) }
+            val review = if (page.source is PageSource.Review) ReviewReplica(client, reviews) else null
+            update(page.page) { it.copy(client = client, review = review) }
+            // закрыли, пока канал открывался
+            if (_shown.value.none { it.page.page == page.page }) client.close()
         }
     }
 
@@ -447,9 +459,24 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
         val s = synchronized(lock) {
             _shown.value.firstOrNull { it.page.page == page }?.also { _shown.value = _shown.value - it }
         } ?: return null
-        runCatching { s.client?.close() }
-        s.forward?.stop()
+        release(s)
         return s
+    }
+
+    private fun release(s: Shown) {
+        s.forward?.stop()
+        val review = s.review
+        if (review == null) { runCatching { s.client?.close() }; return }
+        // канал проверки живёт, пока мак не подтвердит всё набранное (iOS `PanePages.finish`)
+        val saved = java.util.concurrent.CountDownLatch(1)
+        saves += saved
+        reviews.launch { try { review.finish() } finally { saves -= saved; saved.countDown() } }
+    }
+
+    /** Дождаться, пока набранное в снятых проверках дойдёт, но не дольше [SAVE_MS]. Не с главного потока: на нём идёт сама запись. */
+    private fun awaitSaves() {
+        val until = System.currentTimeMillis() + SAVE_MS
+        saves.forEach { it.await((until - System.currentTimeMillis()).coerceAtLeast(0), java.util.concurrent.TimeUnit.MILLISECONDS) }
     }
 
     /** Файл страницы с мака; ждёт канал, пока он поднимается. */
@@ -520,13 +547,14 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
     /** Уход с панели или конец потока: снять всё молча. */
     fun takeDown() {
         val all = synchronized(lock) { _shown.value.also { _shown.value = emptyList() } }
-        all.forEach { s -> runCatching { s.client?.close() }; s.forward?.stop() }
+        all.forEach(::release)
     }
 
     /** Приложение в фоне: соединение отпускаем, следующая страница откроет своё. */
     fun rest() { dropConnections() }
 
     private fun dropConnections() {
+        awaitSaves()
         runCatching { conn?.close() }
         retired.forEach { c -> runCatching { c.close() }; retired -= c }
     }
@@ -537,5 +565,6 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
     companion object {
         /** Слот страницы, открытой ссылкой на телефоне. */
         const val LINK = "link"
+        private const val SAVE_MS = 3_000L
     }
 }

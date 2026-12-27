@@ -129,6 +129,6 @@ class PageLink(
 
     companion object {
         /** Что телефон умеет показать. */
-        fun supported(source: PageSource) = source !is PageSource.Other
+        fun supported(source: PageSource) = source !is PageSource.Other && source !is PageSource.Review // проверка бывает только над панелью
     }
 }

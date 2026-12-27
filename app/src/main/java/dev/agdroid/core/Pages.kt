@@ -28,6 +28,8 @@ sealed interface PageSource {
     data class Pdf(val path: String) : PageSource
     /** Loopback-адрес мака (dev-сервер): открывается через проброс порта (`page.forward`). */
     data class Forwarded(val url: String) : PageSource
+    /** Проверка документа или diff (agterm #1468); [format] — text, markdown, diff или html. */
+    data class Review(val id: String, val title: String, val format: String) : PageSource
     /** forwarded и будущие: показать «не умею». */
     data class Other(val kind: String) : PageSource
 
@@ -47,6 +49,7 @@ sealed interface PageSource {
                 "text" -> s("path")?.let { Text(it, (b["line"] as? JsonPrimitive)?.intOrNull) } ?: Other(kind)
                 "document" -> s("path")?.let { Document(it) } ?: Other(kind)
                 "pdf" -> s("path")?.let { Pdf(it) } ?: Other(kind)
+                "review" -> s("id")?.let { Review(it, s("title").orEmpty(), (b["format"] as? JsonObject)?.keys?.singleOrNull() ?: "text") } ?: Other(kind)
                 "forwarded" -> s("_0")?.let { Forwarded(it) } ?: Other(kind)
                 else -> Other(kind)
             }

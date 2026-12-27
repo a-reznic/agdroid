@@ -65,11 +65,16 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
 
     val texts = remember { mutableMapOf<String, TextController>() }
     val reloads = remember { mutableStateMapOf<String, Int>() }
+    val reviews = remember { mutableStateMapOf<String, ReviewScreen>() }
 
     LaunchedEffect(pages) {
         pages.commands.collect { c ->
             if (c.isText) {
                 val s = pages.shown.value.firstOrNull { it.page.page == c.page }
+                if (s?.page?.source is PageSource.Review) {
+                    pages.result(c.page, c.seq, false, null, "a review on a phone has no text controls", null)
+                    return@collect
+                }
                 val t = texts[c.page]
                 val (ok, text, error) = t.run(c, s?.page?.source is PageSource.Text)
                 pages.result(c.page, c.seq, ok, text, error, t?.state?.value)
@@ -103,7 +108,11 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
             }.testTag("pane-page")) {
                 if (!bars.hidden) {
                     PageBar(s, ctl,
-                        onClose = { pages.closeByUser(s.page.page); controls.remove(s.page.page); texts.remove(s.page.page) },
+                        onClose = {
+                            val review = reviews[s.page.page]
+                            // проверку крестик отменяет, как на iPhone: переспросит, если есть что терять
+                            if (review?.cancel() != true) { pages.closeByUser(s.page.page); controls.remove(s.page.page); texts.remove(s.page.page) }
+                        },
                         onHide = { pages.hideAll() })
                 }
                 val fw = s.forward
@@ -115,7 +124,10 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
                             canGoBack = l.canGoBack, canGoForward = l.canGoForward)
                     }
                 }
-                if (s.page.source is PageSource.Text) {
+                if (s.page.source is PageSource.Review) {
+                    ReviewPane(s.page.page, s.page.source.title, s.review, ctl, active = !isHidden, onLoad = { onLoad(it, null) }, onLeave = { pages.closeByUser(s.page.page) },
+                        modifier = Modifier.weight(1f), onScreen = { if (it == null) reviews.remove(s.page.page) else reviews[s.page.page] = it })
+                } else if (s.page.source is PageSource.Text) {
                     val t = texts.getOrPut(s.page.page) {
                         TextController(s.page.textLog != null, s.page.textLog?.follow == true, s.page.textSeed, (s.page.source as PageSource.Text).path).also { t ->
                             t.onChange = { st -> pages.report(s.page.page) { it.copy(text = st) } }
@@ -167,7 +179,7 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
 private fun PageBar(s: PanePages.Shown, ctl: PageControl, onClose: () -> Unit, onHide: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 4.dp).testTag("page-bar"),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose, Modifier.testTag("page-close")) { Icon(Icons.Filled.Close, stringResource(R.string.page_close)) }
+        IconButton(onClick = onClose, Modifier.testTag("page-close")) { Icon(Icons.Filled.Close, stringResource(if (s.page.source is PageSource.Review) R.string.review_cancel_review else R.string.page_close)) }
         IconButton(onClick = onHide) { Icon(Icons.Outlined.Terminal, stringResource(R.string.page_hide)) }
         // заголовок пишет сама страница: под ним — чей это сайт на самом деле (iOS #1443)
         val site = if (s.page.source is PageSource.Url) dev.agdroid.core.PageRules.site(s.state.address) ?: s.page.identity else null
@@ -182,7 +194,7 @@ private fun PageBar(s: PanePages.Shown, ctl: PageControl, onClose: () -> Unit, o
             IconButton(onClick = { ctl.back() }, enabled = s.state.canGoBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.page_back)) }
             IconButton(onClick = { ctl.forward() }, enabled = s.state.canGoForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.page_forward)) }
         }
-        IconButton(onClick = { ctl.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.page_reload)) }
+        if (s.page.source !is PageSource.Review) IconButton(onClick = { ctl.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.page_reload)) }
     }
 }
 

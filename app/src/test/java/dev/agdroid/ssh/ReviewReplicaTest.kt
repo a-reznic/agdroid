@@ -4,6 +4,7 @@ import dev.agdroid.core.ReviewAnchor
 import dev.agdroid.core.ReviewEdit
 import dev.agdroid.core.ReviewFailure
 import dev.agdroid.core.ReviewLines
+import dev.agdroid.core.ReviewView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -93,7 +94,7 @@ class ReviewReplicaTest {
     }
 
     private fun ReviewReplica.note(text: String, at: ReviewAnchor = second) = runBlocking(main) { apply(ReviewEdit.Note(at, text)) }
-    private fun ReviewReplica.until(what: (ReviewReplica.View) -> Boolean) = runBlocking { withTimeout(5000) { view.first { it != null && what(it) }!! } }
+    private fun ReviewReplica.until(what: (ReviewView) -> Boolean) = runBlocking { withTimeout(5000) { view.first { it != null && what(it) }!! } }
     private fun until(what: () -> Boolean) { val end = System.nanoTime() + 5_000_000_000; while (!what()) { check(System.nanoTime() < end) { "not in time" }; Thread.sleep(5) } }
 
     @Test fun aChangeOnTheMacNeverDropsWhatIsBeingTyped() {
@@ -145,12 +146,12 @@ class ReviewReplicaTest {
         screen.note("cut off")
         until { origin.requests.any { "cut off" in it } }
         mac.pageServeDrop!!()
-        assertEquals(ReviewReplica.Problem.MayBeLost, screen.until { it.problem != null }.problem)
+        assertEquals(ReviewView.Problem.MayBeLost, screen.until { it.problem != null }.problem)
         assertNotNull(runBlocking(main) { screen.submit() })
         assertNotNull(screen.note("one more key"))
         origin.silent = false
         val next = open()
-        assertEquals(ReviewReplica.Problem.MayBeLost, next.view.value!!.problem)
+        assertEquals(ReviewView.Problem.MayBeLost, next.view.value!!.problem)
         next.note("typed again")
         assertNull(next.until { !it.saving }.problem)
     }
@@ -190,7 +191,7 @@ class ReviewReplicaTest {
         origin.onEdit = { """{"failed":{"_0":{"refused":{"_0":"no such line"}}}}""" }
         origin.revision = 1
         screen.note("refused")
-        assertEquals(ReviewReplica.Problem.Refused(ReviewFailure.Refused("no such line")), screen.until { it.problem != null }.problem)
+        assertEquals(ReviewView.Problem.Refused(ReviewFailure.Refused("no such line")), screen.until { it.problem != null }.problem)
         origin.say("""{"flush":{"_0":"F-1"}}""")
         until { origin.requests.any { "F-1" in it } }
         assertTrue(origin.requests.single { "F-1" in it }.contains("""{"refused":{"_0":"no such line"}}"""))

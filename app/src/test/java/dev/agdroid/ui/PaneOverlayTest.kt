@@ -78,6 +78,26 @@ class PaneOverlayTest {
         mac.awaitPresent { it.contains("page.closed") && !it.contains("reason") }
     }
 
+    // страницы нет (WebView в Robolectric её не покажет), а проверку всё равно можно отменить — и не с первого раза, если есть заметки
+    @Test fun theCrossOfAReviewCancelsItAndAsksFirst() {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        mac.review = { requests += it; """{"done":{"revision":1}}""" }
+        mac.pageTokens += "T"
+        mac.pageFiles["state"] = "" to """{"draft":{"notes":[{"anchor":{},"text":"n"}],"replies":{},"revision":1},"fit":false,"lossy":false,"readable":true,"review":{"cards":[],"id":"R","kind":"document","path":"/p.txt","title":"plan"},"unsaved":false,"wholeFits":false}""".toByteArray()
+        mac.pageFiles["text"] = "" to "one\n".toByteArray()
+        mac.pageFiles["pictures"] = "" to """{"cards":{},"document":{}}""".toByteArray()
+        show()
+        send("page.request", """"page":{"page":"$pageId","offer":9,"token":"T","identity":"plan","javascript":false,"navigation":false,"pane":"$pane","source":{"review":{"id":"R","title":"plan","format":{"text":{"path":"/p.txt"}}}}}""")
+        waitTag("review-error")
+        rule.onNodeWithTag("page-close").performClick()
+        rule.onNodeWithText("Удалить заметки (1)?").assertExists()
+        assertTrue(requests.none { "cancel" in it })
+        rule.onNodeWithTag("page-close").performClick()
+        rule.waitUntil(5000) { """{"cancel":{}}""" in requests }
+        send("page.close", """"page":{"page":"$pageId","reason":"closed"}""")
+        waitGone("pane-page")
+    }
+
     @Test fun noNavigationButtonsWithoutNavigation() {
         show()
         openUrlPage(nav = false)

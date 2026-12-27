@@ -46,6 +46,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -190,6 +191,8 @@ fun TerminalChrome(
     // место терминала читается при раскладке слоя: запомненный прямоугольник опаздывал (onGloballyPositioned не
     // приходил после отступов окна), и страница первые кадры закрывала весь экран
     var slot by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    // вместе с полосой клавиш
+    var area by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
     var placed by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val slotAt0 = remember { arrayOf<androidx.compose.ui.geometry.Rect?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -258,7 +261,7 @@ fun TerminalChrome(
             val dim = !live
             var keyBarHeight by remember { mutableStateOf(0) }
             var panelHeight by remember { mutableStateOf(0) }
-            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(terminalBackground())) {
+            Box(Modifier.weight(1f).fillMaxWidth().onPlaced { area = it }.clipToBounds().background(terminalBackground())) {
                 Column(Modifier.fillMaxSize()) {
                     // сверху панель закрывает первые строки — терминал съезжает на место спрятанных клавиш; снизу — уходит
                     // вверх, чтобы строка ввода осталась над панелью (iOS PaneView/TerminalHost.bottomCover)
@@ -304,10 +307,12 @@ fun TerminalChrome(
     // страницы и HUD — одним слоем: на месте терминала или, раскрытые, во весь экран поверх панелей. Слой не переезжает
     // в дереве (WebView бы пересоздался), меняется только его место
     // без анимации: WebView, меняя размер каждый кадр, не успевает перерисоваться, и сквозь страницу видно панели
+    // печатают в страницу: клавиши терминала под ней только отнимали бы место у клавиатуры телефона
+    val typing = covered && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)
         .layout { m, c ->
             placed // перекладывать слой, когда терминал сдвинулся
-            val target = slot?.takeIf { it.isAttached }
+            val target = (if (typing) area else slot)?.takeIf { it.isAttached }
             val full = androidx.compose.ui.unit.IntSize(c.maxWidth, c.maxHeight)
             val size = if (expandOverlay || target == null) full else target.size
             val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(if (target == null && !expandOverlay) 0 else size.width, if (target == null && !expandOverlay) 0 else size.height))

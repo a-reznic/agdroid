@@ -98,7 +98,7 @@ val LocalHostLook = androidx.compose.runtime.compositionLocalOf<dev.agdroid.core
 /** Без этого AndroidView даёт WRAP_CONTENT, а WebView считает тогда `vh` страницы нулём: `height: 100vh` схлопывается. */
 internal fun fillParent() = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
 
-private fun webTheme(dark: Boolean) = if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar
+internal fun webTheme(dark: Boolean) = if (dark) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar
 
 private fun Color.hex() = "#%06x".format(toArgb() and 0xffffff)
 
@@ -217,8 +217,8 @@ fun PageScreen(title: String, subtitle: String?, link: PageLink, onBack: () -> U
                 else -> {}
             }
             if (page == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Column }
-            if (page.source is PageSource.Other) {
-                Message(stringResource(R.string.page_unsupported, page.source.kind), action = stringResource(R.string.back), onAction = onBack)
+            if (!PageLink.supported(page.source)) {
+                Message(stringResource(R.string.page_unsupported, (page.source as? PageSource.Other)?.kind ?: "review"), action = stringResource(R.string.back), onAction = onBack)
                 return@Column
             }
             PageWeb(page, link::fetch, bridge = link::bridge, ownSession = link.session, onBars = { barsHidden = it }, barsHidden = barsHidden,
@@ -274,7 +274,7 @@ fun imageHtml(src: String, css: String) =
         "<script>function c(){var i=document.images[0];document.body.style.paddingTop=Math.max(0,(innerHeight-i.offsetHeight)/2)+'px'}" +
         "addEventListener('resize',c);document.images[0].addEventListener('load',c);c()</script></body></html>"
 
-private fun forbidden() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+internal fun forbidden() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
 /** Своя команда page-строки (iOS `PanePages.ownCommand`): null — выполнена, иначе отказ, как его дал бы мак. */
 private fun ownCommand(view: WebView, control: PageControl, own: PageBridge.Own): String? = when (own) {
@@ -624,7 +624,7 @@ fun PageWeb(
                         w.loadDataWithBaseURL(base, injectTheme(html.toString(Charsets.UTF_8), colors.css(styled = true)), "text/html", "utf-8", null)
                     }
                 }
-                is PageSource.Pdf, is PageSource.Other, is PageSource.Forwarded -> {} // проброс приходит сюда уже ссылкой (PaneOverlay)
+                is PageSource.Pdf, is PageSource.Other, is PageSource.Forwarded, is PageSource.Review -> {} // проброс приходит сюда уже ссылкой, проверка — не сюда (PaneOverlay)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e // экран ушёл или загрузка перезапущена: не ошибка страницы
@@ -634,10 +634,15 @@ fun PageWeb(
         }
     }
 
-    outside?.let { u ->
-        AlertDialog(onDismissRequest = { outside = null },
-            title = { Text(stringResource(R.string.page_open_browser)) }, text = { Text(u.toString()) },
-            confirmButton = { TextButton(onClick = { outside = null; runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u)) } }) { Text(stringResource(R.string.open)) } },
-            dismissButton = { TextButton(onClick = { outside = null }) { Text(stringResource(android.R.string.cancel)) } })
-    }
+    outside?.let { u -> OutsideLink(u) { outside = null } }
+}
+
+/** Ссылка со страницы уходит в браузер только с согласия. */
+@Composable
+internal fun OutsideLink(link: Uri, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(onDismissRequest = onDone,
+        title = { Text(stringResource(R.string.page_open_browser)) }, text = { Text(link.toString()) },
+        confirmButton = { TextButton(onClick = { onDone(); runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, link)) } }) { Text(stringResource(R.string.open)) } },
+        dismissButton = { TextButton(onClick = onDone) { Text(stringResource(android.R.string.cancel)) } })
 }
