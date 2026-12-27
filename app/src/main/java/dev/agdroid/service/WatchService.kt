@@ -40,7 +40,7 @@ class WatchService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         channels(this)
         val hosts = HostStore(this).all()
-        startForeground(ONGOING_ID, ongoing(hosts.size), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        startForeground(ONGOING_ID, ongoing(hosts), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         // для E2E в отладочной сборке: считать мак свободным, чтобы уведомление пришло без блокировки экрана
         val assumeAway = dev.agdroid.BuildConfig.DEBUG && intent?.getBooleanExtra(EXTRA_ASSUME_AWAY, false) == true
         // пересоздаём при смене маков и при смене режима: иначе отладочное «мак свободен» пережило бы обычный запуск
@@ -73,14 +73,20 @@ class WatchService : Service() {
         super.onDestroy()
     }
 
-    private fun ongoing(n: Int): Notification =
-        Notification.Builder(this, CH_ONGOING)
+    internal fun ongoing(hosts: List<Host>): Notification {
+        val title = when {
+            hosts.size == 1 && hosts[0].kind == "server" -> getString(R.string.watch_title_server)
+            hosts.size == 1 && hosts[0].kind == "mac" -> getString(R.string.watch_title_mac)
+            else -> getString(R.string.watch_title)
+        }
+        return Notification.Builder(this, CH_ONGOING)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(getString(R.string.watch_title))
-            .setContentText(if (n == 1) getString(R.string.watch_text) else getString(R.string.watch_text_many, n))
+            .setContentTitle(title)
+            .setContentText(if (hosts.size == 1) getString(R.string.watch_text) else getString(R.string.watch_text_many, hosts.size))
             .setContentIntent(open(this, null, null, 0))
             .setOngoing(true)
             .build()
+    }
 
     internal fun notify(h: Host, a: AlertRules.Alert) {
         val title = dev.agdroid.core.TextSymbols.plain("${h.name}: ${a.sessionName}")

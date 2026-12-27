@@ -165,7 +165,9 @@
     <string name="session_ended">The session ended</string>
     <string name="session_ended_code">The session ended (code %1$d)</string>
     <string name="link_dropped">connection dropped</string>
-    <string name="watch_title">Watching the Mac</string>
+    <string name="watch_title">Watching hosts</string>
+    <string name="watch_title_mac">Watching the Mac</string>
+    <string name="watch_title_server">Watching the server</string>
     <string name="watch_text">I will tell you when a session needs you</string>
     <string name="watch_text_many">Hosts: %1$d. I will tell you when a session needs you</string>
     <string name="alert_question">Claude question</string>
@@ -174,7 +176,7 @@
     <string name="alert_public">A session needs you</string>
     <string name="channel_waiting">Session needs you</string>
     <string name="channel_waiting_desc">Claude asked a question or a session needs you while you are away from the Mac</string>
-    <string name="channel_watch">Watching the Mac</string>
+    <string name="channel_watch">Watching hosts</string>
     <string name="channel_watch_desc">Ongoing notification of the background service</string>
     <string name="filter">Filter</string>
     <string name="filter_all">All sessions</string>

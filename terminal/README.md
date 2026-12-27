@@ -26,5 +26,6 @@ Changes against the original:
 - A theme change keeps the colors (`TerminalColors.applyDefaults`) and the cursor style (`TerminalEmulator.applyDefaultCursorStyle`) a program set itself, and `TerminalRenderer` fills the background a program set with OSC 11.
 - `TerminalEmulator.paste` refuses text with line breaks when the program did not turn bracketed paste on, as agterm's iPhone app does, and sends the text with its brackets in one write; the middle mouse button pastes through `TerminalSessionClient`.
 - A touch that stops a glide opens neither the keyboard nor a link.
+- `TerminalView.onScreenUpdated` keeps scrolled-back history pinned on the same rows as new output arrives instead of snapping to the bottom, and typing returns to the bottom (`TerminalView.scrollToBottom`), as agterm's iPhone app does; history erased by the program (`TerminalEmulator.isHistoryErased`) returns to the bottom too.
 
 Each modified or added file says so in its header.

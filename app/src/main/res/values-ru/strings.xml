@@ -164,7 +164,9 @@
     <string name="session_ended">Сессия завершилась</string>
     <string name="session_ended_code">Сессия завершилась (код %1$d)</string>
     <string name="link_dropped">связь прервалась</string>
-    <string name="watch_title">Слежу за маком</string>
+    <string name="watch_title">Слежу за хостами</string>
+    <string name="watch_title_mac">Слежу за маком</string>
+    <string name="watch_title_server">Слежу за сервером</string>
     <string name="watch_text">Сообщу, когда сессия будет ждать ответа</string>
     <string name="watch_text_many">Хостов: %1$d. Сообщу, когда сессия будет ждать ответа</string>
     <string name="alert_question">Вопрос Claude</string>
@@ -173,7 +175,7 @@
     <string name="alert_public">Сессия ждёт вас</string>
     <string name="channel_waiting">Сессия ждёт ответа</string>
     <string name="channel_waiting_desc">Claude задал вопрос или сессия ждёт вас, а вы не за маком</string>
-    <string name="channel_watch">Наблюдение за маком</string>
+    <string name="channel_watch">Наблюдение за хостами</string>
     <string name="channel_watch_desc">Постоянное уведомление фоновой службы</string>
     <string name="filter">Фильтр</string>
     <string name="filter_all">Все сессии</string>

@@ -724,13 +724,18 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
         onCompose = { text, send ->
             hold.release()
             val emulator = session.emulator
-            if (!controller.typable || emulator == null) false else if (send) sender.send(text) else emulator.paste(text).also { if (!it) pasteRefused = true }
+            val sent = if (!controller.typable || emulator == null) false else if (send) sender.send(text) else emulator.paste(text).also { if (!it) pasteRefused = true }
+            if (sent) holder[0]?.scrollToBottom()
+            sent
         },
         onKey = { key ->
             hold.release()
             val view = holder[0]
             when {
-                key.bytes != null -> session.write(key.bytes.toByteArray(), 0, key.bytes.length)
+                key.bytes != null -> {
+                    if (controller.typable) view?.scrollToBottom()
+                    session.write(key.bytes.toByteArray(), 0, key.bytes.length)
+                }
                 view != null -> view.handleKeyCode(key.keyCode, 0)
             }
         },
@@ -809,7 +814,11 @@ private class SessionClient(private val context: Context, private val output: ()
     }
     override fun onPasteTextFromClipboard(session: TerminalSession) {
         val text = context.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() ?: return
-        if (session.emulator?.paste(text) == false) onPasteRefused()
+        when (session.emulator?.paste(text)) {
+            true -> view()?.scrollToBottom()
+            false -> onPasteRefused()
+            null -> {}
+        }
     }
     override fun onBell(session: TerminalSession) {}
     override fun onColorsChanged(session: TerminalSession) {}

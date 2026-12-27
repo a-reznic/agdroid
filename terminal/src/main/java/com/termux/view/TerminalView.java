@@ -12,7 +12,8 @@
  * toward the pane beside it and switches on lift (PaneSwipe);
  * dragging on after a long press adds words to the selection;
  * holdPicture keeps what is drawn, or nothing, on screen while the emulator goes on taking output, until showLive;
- * a touch that stops a glide is no tap; the middle mouse button pastes through the session's client.
+ * a touch that stops a glide is no tap; the middle mouse button pastes through the session's client;
+ * live output keeps scrolled-back history pinned on the same rows instead of snapping to the bottom, and typing returns to the bottom (scrollToBottom).
  */
 package com.termux.view;
 
@@ -110,6 +111,8 @@ public final class TerminalView extends View {
     private long mMouseStartDownTime = -1;
 
     final Scroller mScroller;
+    /** Generation of the active history glide so stale posted frames stop after a new glide or scrollToBottom. */
+    private int mGlideGen;
     /** The current touch stopped a glide, so its lift opens neither the keyboard nor a link. */
     private boolean mBraked;
 
@@ -341,6 +344,9 @@ public final class TerminalView extends View {
     public boolean attachSession(TerminalSession session) {
         if (session == mTermSession) return false;
         mTopRow = 0;
+        mPixelOffset = 0;
+        mScroller.forceFinished(true);
+        mGlideGen++;
 
         mTermSession = session;
         mEmulator = null;
@@ -524,40 +530,52 @@ public final class TerminalView extends View {
         if (mEmulator == null) return;
 
         int rowsInHistory = mEmulator.getScreen().getActiveTranscriptRows();
-        if (mTopRow < -rowsInHistory) mTopRow = -rowsInHistory;
+        int rowShift = mEmulator.getScrollCounter();
+        boolean scrolled = mTopRow < 0 || mPixelOffset > 0;
 
-        boolean skipScrolling = false;
         if (isSelectingText()) {
             // Do not scroll when selecting text.
-            int rowShift = mEmulator.getScrollCounter();
             if (-mTopRow + rowShift > rowsInHistory) {
                 // .. unless we're hitting the end of history transcript, in which
-                // case we abort text selection and scroll to end.
+                // case we abort text selection.
                 stopTextSelectionMode();
+                mTopRow = -rowsInHistory;
+                mPixelOffset = 0;
             } else {
-                skipScrolling = true;
                 mTopRow -= rowShift;
                 decrementYTextSelectionCursors(rowShift);
             }
+        } else if (scrolled && mEmulator.isHistoryErased()) {
+            // a program that erases and prints everything anew (Claude Code, a reconnect) would leave the view at the very top
+            scrollToBottom();
+        } else if (scrolled && rowShift > 0) {
+            // Keep scrolled-back history pinned on the same rows as new output arrives (like iOS / Ghostty).
+            mTopRow -= rowShift;
         }
 
-        if (!skipScrolling && mTopRow != 0) {
-            // Scroll down if not already there.
-            if (mTopRow < -3) {
-                // Awaken scroll bars only if scrolling a noticeable amount
-                // - we do not want visible scroll bars during normal typing
-                // of one row at a time.
-                awakenScrollBars();
-            }
-            mTopRow = 0;
+        if (mTopRow <= -rowsInHistory) {
+            mTopRow = -rowsInHistory;
             mPixelOffset = 0;
+        }
+        if (rowsInHistory == 0) {
             mScroller.forceFinished(true);
+            mGlideGen++;
         }
 
         mEmulator.clearScrollCounter();
 
         invalidate();
         if (mAccessibilityEnabled) setContentDescription(getText());
+    }
+
+    /** Returns a scrolled-back viewport to the bottom, as on typing (iOS TerminalScreen.openInput). */
+    public void scrollToBottom() {
+        boolean moved = mTopRow != 0 || mPixelOffset != 0;
+        mTopRow = 0;
+        mPixelOffset = 0;
+        mScroller.forceFinished(true);
+        mGlideGen++;
+        if (moved && !awakenScrollBars()) invalidate();
     }
 
     /** This must be called by the hosting activity in {@link Activity#onContextMenuClosed(Menu)}
@@ -697,7 +715,7 @@ public final class TerminalView extends View {
         int line = mRenderer.mFontLineSpacing;
         int end = Math.max(top, Math.min(0, Math.round(mScroller.getFinalY() / (float) line) * line));
         mScroller.setFinalY(end);
-        runGlide();
+        runGlide(start);
     }
 
     /** settleHistory moves a view left between rows onto the nearest whole row. */
@@ -707,20 +725,27 @@ public final class TerminalView extends View {
         int position = Math.round(historyPosition());
         int target = Math.round(position / (float) line) * line;
         mScroller.startScroll(0, position, 0, target - position, 120);
-        runGlide();
+        runGlide(position);
     }
 
-    private void runGlide() {
+    private void runGlide(final int startY) {
+        final int gen = ++mGlideGen;
         post(new Runnable() {
+            private int mLastY = startY;
+
             @Override
             public void run() {
+                if (gen != mGlideGen) return;
                 if (mEmulator == null || !scrollsHistory()) {
                     mScroller.forceFinished(true);
                     return;
                 }
                 if (mScroller.isFinished()) return;
                 boolean more = mScroller.computeScrollOffset();
-                setHistoryPosition(mScroller.getCurrY());
+                int currY = mScroller.getCurrY();
+                int dy = currY - mLastY;
+                mLastY = currY;
+                if (dy != 0) setHistoryPosition(historyPosition() + dy);
                 if (more) postOnAnimation(this);
                 else if (mPixelOffset != 0) settleHistory();
             }
@@ -741,6 +766,7 @@ public final class TerminalView extends View {
                 handleKeyCode(up ? KeyEvent.KEYCODE_DPAD_UP : KeyEvent.KEYCODE_DPAD_DOWN, 0);
             } else {
                 mTopRow = Math.min(0, Math.max(-(mEmulator.getScreen().getActiveTranscriptRows()), mTopRow + (up ? -1 : 1)));
+                mPixelOffset = 0;
                 if (!awakenScrollBars()) invalidate();
             }
         }
@@ -975,6 +1001,7 @@ public final class TerminalView extends View {
         } else if (event.isSystem() && (!mClient.shouldBackButtonBeMappedToEscape() || keyCode != KeyEvent.KEYCODE_BACK)) {
             return super.onKeyDown(keyCode, event);
         } else if (event.getAction() == KeyEvent.ACTION_MULTIPLE && keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+            scrollToBottom();
             mTermSession.write(event.getCharacters());
             return true;
         }
@@ -1095,6 +1122,7 @@ public final class TerminalView extends View {
             }
 
             // If left alt, send escape before the code point to make e.g. Alt+B and Alt+F work in readline:
+            scrollToBottom();
             mTermSession.writeCodePoint(altDown, codePoint);
         }
     }
@@ -1112,6 +1140,7 @@ public final class TerminalView extends View {
         TerminalEmulator term = mTermSession.getEmulator();
         String code = KeyHandler.getCode(keyCode, keyMod, term.isCursorKeysApplicationMode(), term.isKeypadApplicationMode());
         if (code == null) return false;
+        scrollToBottom();
         mTermSession.write(code);
         return true;
     }
@@ -1377,6 +1406,9 @@ public final class TerminalView extends View {
                 mTerminalCursorBlinkerRunnable.setEmulator(mEmulator);
 
             mTopRow = 0;
+            mPixelOffset = 0;
+            mScroller.forceFinished(true);
+            mGlideGen++;
             scrollTo(0, 0);
             invalidate();
             if (resized && mHoldListener != null) mHoldListener.onResized();
@@ -1516,6 +1548,7 @@ public final class TerminalView extends View {
     @Override
     public void autofill(AutofillValue value) {
         if (value.isText()) {
+            scrollToBottom();
             mTermSession.write(value.getTextValue().toString());
         }
 

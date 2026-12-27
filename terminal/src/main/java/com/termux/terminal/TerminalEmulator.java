@@ -3,7 +3,8 @@
  * kitty graphics commands in APC go to KittyImages, whose placeholder cells (U+10EEEE) the renderer draws as images;
  * OSC 104 with a color index that is no number or past the palette is ignored instead of throwing, and a bare one leaves
  * the colors of OSC 10/11/12; a cursor style chosen by a program outlives a new theme (applyDefaultCursorStyle), and
- * DECSCUSR 0 is the style of the theme; paste() refuses text with line breaks without bracketed paste and writes it at once.
+ * DECSCUSR 0 is the style of the theme; paste() refuses text with line breaks without bracketed paste and writes it at once;
+ * isHistoryErased tells the view that the rows it was scrolled to are gone.
  */
 package com.termux.terminal;
 
@@ -270,6 +271,7 @@ public final class TerminalEmulator {
      * with the scrolling text.
      */
     private int mScrollCounter = 0;
+    private boolean mHistoryErased;
 
     private byte mUtf8ToFollow, mUtf8Index;
     private final byte[] mUtf8InputBuffer = new byte[4];
@@ -1466,7 +1468,7 @@ public final class TerminalEmulator {
                 break;
             case 'c': // RIS - Reset to Initial State (http://vt100.net/docs/vt510-rm/RIS).
                 reset();
-                mMainBuffer.clearTranscript();
+                eraseHistory();
                 blockClear(0, 0, mColumns, mRows);
                 setCursorPosition(0, 0);
                 break;
@@ -1624,7 +1626,7 @@ public final class TerminalEmulator {
                         blockClear(0, 0, mColumns, mRows);
                         break;
                     case 3: // Delete all lines saved in the scrollback buffer (xterm etc)
-                        mMainBuffer.clearTranscript();
+                        eraseHistory();
                         break;
                     default:
                         unknownSequence(b);
@@ -2223,7 +2225,6 @@ public final class TerminalEmulator {
     }
 
     private void scrollDownOneLine() {
-        mScrollCounter++;
         long currentStyle = getStyle();
         if (mLeftMargin != 0 || mRightMargin != mColumns) {
             // Horizontal margin: Do not put anything into scroll history, just non-margin part of screen up.
@@ -2231,6 +2232,7 @@ public final class TerminalEmulator {
             // .. and blank bottom row between margins:
             mScreen.blockSet(mLeftMargin, mBottomMargin - 1, mRightMargin - mLeftMargin, 1, ' ', currentStyle);
         } else {
+            mScrollCounter++; // between side margins nothing goes into the history
             mScreen.scrollDownOneLine(mTopMargin, mBottomMargin, currentStyle);
         }
     }
@@ -2540,8 +2542,19 @@ public final class TerminalEmulator {
         return mScrollCounter;
     }
 
+    private void eraseHistory() {
+        mMainBuffer.clearTranscript();
+        mHistoryErased = true;
+    }
+
+    /** Whether a program erased the history since {@link #clearScrollCounter()}: rows a view was scrolled to are gone. */
+    public boolean isHistoryErased() {
+        return mHistoryErased;
+    }
+
     public void clearScrollCounter() {
         mScrollCounter = 0;
+        mHistoryErased = false;
     }
 
     /** Reset terminal state so user can interact with it regardless of present state. */

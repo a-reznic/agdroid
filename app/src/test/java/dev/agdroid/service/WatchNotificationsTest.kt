@@ -69,4 +69,17 @@ class WatchNotificationsTest {
         assertEquals(opens.keys.toList(), opens.values.toList())
         assertEquals(2, opens.size)
     }
+
+    // на agterm-server постоянное уведомление называло хост маком
+    @Test fun ongoingNotificationFollowsWatchedHostKind() {
+        val server = studio.copy(name = "BuildBox", kind = "server")
+        val unknown = studio.copy(name = "Pending", kind = "unknown")
+        fun title(hosts: List<Host>) = service.ongoing(hosts).extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+
+        assertEquals(c.getString(dev.agdroid.R.string.watch_title_mac), title(listOf(studio)))
+        assertEquals(c.getString(dev.agdroid.R.string.watch_title_server), title(listOf(server)))
+        assertEquals(c.getString(dev.agdroid.R.string.watch_title), title(listOf(unknown)))
+        assertEquals(c.getString(dev.agdroid.R.string.watch_title), title(listOf(studio, server)))
+        assertFalse(title(listOf(server)).orEmpty().contains("BuildBox"))
+    }
 }
