@@ -49,6 +49,13 @@ class HudMarkdownTest {
     }
 
     // текст с `|` без черты под ним — не таблица
+    @Test fun aTableWiderThanTextShowsWholeWhereThePanelHasRoom() {
+        val cell = "x".repeat(30)
+        val spec = HudSpec("| a | b | c |\n|---|---|---|\n| $cell | $cell | END |", markdown = true)
+        val rows = HudLayout.nativeLayout(spec, 10.0, 20.0, 1600.0, 1000.0).rows // планшет: 160 знаков в ширину
+        assertTrue(rows.any { row -> row.joinToString("") { it.text }.contains("END") })
+    }
+
     @Test fun textWithPipesStaysText() {
         assertEquals(listOf("a | b c | d"), plain("a | b\nc | d"))
     }

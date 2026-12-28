@@ -83,9 +83,7 @@ object HudLayout {
             cellWidth, paneWidth, maxWidthPercent(spec))
         val columns = if (cellWidth > 0) ((paneWidth * width / 100) / cellWidth).toInt() else MAX_COLUMNS
         val text = textColumns(maxOf(columns, 1), spec)
-        val plain = minOf(text, MAX_COLUMNS)
-        val rows = if (spec.markdown) markdownRows(spec, text)
-        else wrap(spec.message, plain).map { listOf(HudMarkdown.Run(it)) } + detailRows(spec, plain)
+        val rows = contentRows(spec, wrapLimit(text, spec))
         val height = if (cellHeight > 0) (paneHeight * MAX_SIZE_PERCENT / 100 / cellHeight).toInt() else rows.size
         return Layout(width, text, HudMarkdown.fitted(rows, text, maxOf(height - verticalPadding(spec) * 2, 1)))
     }
@@ -95,21 +93,22 @@ object HudLayout {
     private fun clampSizePercent(requested: Int, spec: HudSpec) = requested.coerceIn(MIN_SIZE_PERCENT, maxWidthPercent(spec))
 
     private fun box(spec: HudSpec, wrapColumns: Int): Pair<Int, Int> {
-        val widths = if (spec.markdown) markdownRows(spec, wrapColumns).map(HudMarkdown::width) else bodyLines(spec).map(::cellCount)
+        val widths = contentRows(spec, wrapColumns).map(HudMarkdown::width)
         val content = maxOf((widths.maxOrNull() ?: 0) + (if (spec.spinner != null) SPINNER_WIDTH else 0), 1)
         return (content + HORIZONTAL_PADDING * 2) to (maxOf(widths.size, 1) + verticalPadding(spec) * 2)
     }
 
     private fun wrapColumns(spec: HudSpec, cellWidth: Double, cellHeight: Double, paneWidth: Double, paneHeight: Double): Int {
-        if (!spec.markdown || cellWidth <= 0 || cellHeight <= 0 || paneWidth <= 0 || paneHeight <= 0) return MAX_COLUMNS
+        if (cellWidth <= 0 || cellHeight <= 0 || paneWidth <= 0 || paneHeight <= 0) return MAX_COLUMNS
         val columns = (paneWidth * (spec.sizePercent ?: maxWidthPercent(spec)) / 100 / cellWidth).toInt()
-        return if (columns > 0) textColumns(columns, spec) else MAX_COLUMNS
+        return if (columns > 0) wrapLimit(textColumns(columns, spec), spec) else MAX_COLUMNS
     }
 
-    private fun textColumns(columns: Int, spec: HudSpec): Int {
-        val available = maxOf(columns - HORIZONTAL_PADDING * 2 - (if (spec.spinner != null) SPINNER_WIDTH else 0), 1)
-        return if (spec.sizePercent == null) minOf(available, MAX_COLUMNS) else available
-    }
+    /** Обрезка — по всей ширине панели: таблица не переносится и может быть шире [MAX_COLUMNS]; переносится текст по [wrapLimit]. */
+    private fun textColumns(columns: Int, spec: HudSpec) =
+        maxOf(columns - HORIZONTAL_PADDING * 2 - (if (spec.spinner != null) SPINNER_WIDTH else 0), 1)
+
+    private fun wrapLimit(columns: Int, spec: HudSpec) = if (spec.sizePercent == null || !spec.markdown) minOf(columns, MAX_COLUMNS) else columns
 
     private fun widthPercent(box: Pair<Int, Int>, cellWidth: Double, paneWidth: Double, maxPercent: Int): Int {
         if (paneWidth <= 0) return maxPercent
@@ -117,21 +116,14 @@ object HudLayout {
         return measured.coerceIn(MIN_SIZE_PERCENT, maxPercent)
     }
 
-    private fun markdownRows(spec: HudSpec, columns: Int) =
-        HudMarkdown.rows(HudMarkdown.lines(spec.message), columns) + detailRows(spec, columns)
+    private fun contentRows(spec: HudSpec, columns: Int) =
+        (if (spec.markdown) HudMarkdown.rows(HudMarkdown.lines(spec.message), columns)
+        else wrap(spec.message, columns).map { listOf(HudMarkdown.Run(it)) }) + detailRows(spec, columns)
 
     private fun detailRows(spec: HudSpec, columns: Int): List<List<HudMarkdown.Run>> {
         val detail = wrap(spec.detail ?: "", columns)
         if (detail.isEmpty()) return emptyList()
         return listOf(emptyList<HudMarkdown.Run>()) + detail.map { listOf(HudMarkdown.Run(it, HudMarkdown.DIM)) }
-    }
-
-    private fun bodyLines(spec: HudSpec): List<String> {
-        val lines = wrap(spec.message, MAX_COLUMNS).toMutableList()
-        val detail = wrap(spec.detail ?: "", MAX_COLUMNS)
-        if (detail.isEmpty()) return lines
-        if (lines.isNotEmpty()) lines += ""
-        return lines + detail
     }
 
     /** Строки не длиннее [columns] клеток; перевод строки — жёсткий разрыв, пустые строки выпадают (`HudLayout.wrap`). */

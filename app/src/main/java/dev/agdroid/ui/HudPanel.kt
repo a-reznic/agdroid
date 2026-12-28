@@ -87,7 +87,7 @@ fun HudPanel(hud: Hud, terminalBackground: Color, terminalForeground: Color, fon
         val padding = cell.width * HudLayout.HORIZONTAL_PADDING * 2
         val inner = remember(layout, style, foreground) {
             val drawn = layout.rows.maxOfOrNull { measurer.measure(text(it, foreground), style).size.width } ?: 0
-            maxOf(cell.width * layout.textColumns, drawn).toDouble().coerceAtMost(most - padding - gutter) + gutter
+            drawn.toDouble().coerceAtMost(most - padding - gutter) + gutter
         }
         val outer = maxOf(paneW * layout.widthPercent / 100, inner + padding).coerceAtMost(maxOf(most, inner))
         val leading = spec.markdown || spec.alignLeading
