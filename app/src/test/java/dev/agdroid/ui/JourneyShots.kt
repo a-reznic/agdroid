@@ -3,8 +3,8 @@ package dev.agdroid.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -74,7 +74,7 @@ class JourneyShots {
 class JourneyHostShots {
     @Before fun only() = assumeTrue(System.getenv("AGDROID_JOURNEY_SHOTS") != null)
 
-    @get:Rule val rule = androidx.compose.ui.test.junit4.createEmptyComposeRule()
+    @get:Rule val rule = androidx.compose.ui.test.junit4.v2.createEmptyComposeRule()
 
     @Test fun hostsWithOne() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()

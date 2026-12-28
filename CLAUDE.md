@@ -88,6 +88,8 @@ Slow and worthless tests are a cost. Test what a user would suffer from and noth
 - Prefer the cheapest layer: `core/` unit tests, then the fake ssh Mac (`FakeMac`, Apache MINA) for protocol flows,
   then Robolectric for a Compose behavior. No fixed sleeps; every wait is bounded.
 - The whole JVM suite stays around a minute. A change that slows it speeds up or cuts tests before it ships.
+- Compose rules come from `ui.test.junit4.v2`. The older ones compose on the thread that changed a flow, a network thread here,
+  and corrupt the composition: random crashes the app itself cannot have.
 - A test that fails once and passes alone is a flake: find the cause before calling it one.
 - `scripts/coverage-map.sh` runs the JVM tests with JaCoCo and writes `app/build/coverage-map/index.html`: each screen's
   shot tinted by its line coverage, files as a heat map, and screens by test level. A new screen gets an entry in
