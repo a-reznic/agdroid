@@ -1,5 +1,5 @@
 /*
- * Modified by the agdroid authors (2026) from Termux terminal-view v0.118.3 (Apache License 2.0): onOpenLink, onOpenImage (with the text below the picture and its place among the pictures beside it), keyboardWords.
+ * Modified by the agdroid authors (2026) from Termux terminal-view v0.118.3 (Apache License 2.0): onOpenLink, onOpenImage (with the text below the picture and its place among the pictures beside it), keyboardWords, acceptsInput.
  */
 package com.termux.view;
 
@@ -48,6 +48,9 @@ public interface TerminalViewClient {
      * typing works while autocorrect stays off; otherwise a password-like field, where keyboards turn swipe off.
      */
     default boolean keyboardWords() { return false; }
+
+    /** False while something covers the terminal (added by the agdroid authors, 2026): a keyboard's text of several lines is then dropped. */
+    default boolean acceptsInput() { return true; }
 
     boolean shouldBackButtonBeMappedToEscape();
 

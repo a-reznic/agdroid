@@ -4,7 +4,7 @@
  * OSC 104 with a color index that is no number or past the palette is ignored instead of throwing, and a bare one leaves
  * the colors of OSC 10/11/12; a cursor style chosen by a program outlives a new theme (applyDefaultCursorStyle), and
  * DECSCUSR 0 is the style of the theme; paste() refuses text with line breaks without bracketed paste and writes it at once;
- * isHistoryErased tells the view that the rows it was scrolled to are gone.
+ * isHistoryErased tells the view that the rows it was scrolled to are gone; isBracketedPaste is public.
  */
 package com.termux.terminal;
 
@@ -2627,6 +2627,8 @@ public final class TerminalEmulator {
         mSession.write(bracketed ? "\033[200~" + text + "\033[201~" : text);
         return true;
     }
+
+    public boolean isBracketedPaste() { return isDecsetInternalBitSet(DECSET_BIT_BRACKETED_PASTE_MODE); }
 
     private static final java.util.regex.Pattern LINE_BREAK = java.util.regex.Pattern.compile("\\R");
 

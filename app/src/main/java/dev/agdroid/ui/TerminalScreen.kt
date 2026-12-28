@@ -896,6 +896,7 @@ internal class ViewClient(private val view: TerminalView, private val readCtrl: 
     override fun shouldBackButtonBeMappedToEscape() = false
     override fun shouldEnforceCharBasedInput() = true
     override fun keyboardWords() = true
+    override fun acceptsInput() = !covered()
     override fun shouldUseCtrlSpaceWorkaround() = false
     override fun isTerminalViewSelected() = true
     override fun copyModeChanged(copyMode: Boolean) {}

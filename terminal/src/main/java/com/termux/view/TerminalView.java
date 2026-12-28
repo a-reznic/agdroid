@@ -1,6 +1,7 @@
 /*
  * Modified by the agdroid authors (2026) from Termux terminal-view v0.118.3 (Apache License 2.0):
- * keyboard input sends composed letters at once (ComposingDiff) instead of waiting for a space;
+ * keyboard input sends composed letters at once (ComposingDiff) instead of waiting for a space; a cursor the keyboard moves
+ * (sliding on the space bar) goes out as arrows, and a line break inside its text never as Return;
  * history scrolls by the pixel with the finger and its glide, settling on a whole row (as agterm's iPhone app does),
  * or a whole row at a time with setSmoothScroll(false);
  * a tap on a web link opens it (TerminalLinks) instead of the keyboard; with TerminalViewClient.keyboardWords the
@@ -29,6 +30,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.Selection;
 import android.util.AttributeSet;
 import android.view.ActionMode;
 import android.view.HapticFeedbackConstants;
@@ -361,6 +363,13 @@ public final class TerminalView extends View {
         return true;
     }
 
+    /** How far the space bar can move the cursor either way before the keyboard believes the text ends. */
+    private static final int KEYBOARD_ROOM = 500;
+
+    private static String oneLine(CharSequence text) {
+        return text.toString().trim().isEmpty() ? text.toString() : text.toString().replaceAll("\\R+$", "").replaceAll("\\R+", " ");
+    }
+
     @Override
     public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
         // Ensure that inputType is only set if TerminalView is selected view with the keyboard and
@@ -398,24 +407,57 @@ public final class TerminalView extends View {
         // keyboard on Android TV (see https://github.com/termux/termux-app/issues/221).
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN;
 
+        // sliding on the space bar moves the cursor only as far as the keyboard believes there is text
+        outAttrs.initialSelStart = outAttrs.initialSelEnd = KEYBOARD_ROOM;
+
         return new BaseInputConnection(this, true) {
             // agdroid: недописанное слово клавиатуры («композиция») уходит в терминал сразу, по букве, как на iOS;
             // правку слова клавиатурой (автозамена, подсказка) доводим стиранием и допечаткой разницы.
             private String sentComposing = "";
+            /** Where the keyboard believes the cursor is: it counts what it typed itself. */
+            private int cursor = KEYBOARD_ROOM;
+
+            { restoreRoom(); }
+
+            /** What the keyboard reads back: blanks on both sides, never what is on the screen. */
+            private void restoreRoom() {
+                Editable text = getEditable();
+                text.replace(0, text.length(), " ".repeat(2 * KEYBOARD_ROOM));
+                Selection.setSelection(text, KEYBOARD_ROOM);
+            }
+
+            @Override
+            public boolean setSelection(int start, int end) {
+                if (mEmulator == null || start != end) return true;
+                int steps = start - cursor;
+                cursor = start;
+                int key = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+                for (int i = Math.abs(steps); i > 0; i--) press(key);
+                return true;
+            }
+
+            @Override
+            public boolean sendKeyEvent(KeyEvent event) {
+                // the keyboard counts its own Backspace
+                if (event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() == KeyEvent.KEYCODE_DEL) cursor--;
+                return super.sendKeyEvent(event);
+            }
+
+            private void press(int key) { super.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, key)); }
 
             private void replaceComposing(String next) {
                 if (mEmulator == null) { sentComposing = ""; return; }
                 ComposingDiff d = ComposingDiff.of(sentComposing, next);
-                KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
-                for (int i = 0; i < d.erase; i++) sendKeyEvent(deleteKey);
+                for (int i = 0; i < d.erase; i++) press(KeyEvent.KEYCODE_DEL);
                 if (!d.append.isEmpty()) sendTextToTerminal(d.append);
+                cursor += next.length() - sentComposing.length();
                 sentComposing = next;
             }
 
             @Override
             public boolean setComposingText(CharSequence text, int newCursorPosition) {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "IME: setComposingText(\"" + text + "\")");
-                replaceComposing(text.toString());
+                replaceComposing(oneLine(text));
                 return true;
             }
 
@@ -424,7 +466,7 @@ public final class TerminalView extends View {
                 if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) mClient.logInfo(LOG_TAG, "IME: finishComposingText()");
                 // буквы композиции уже в терминале
                 sentComposing = "";
-                getEditable().clear();
+                restoreRoom();
                 return true;
             }
 
@@ -435,9 +477,22 @@ public final class TerminalView extends View {
                 }
                 if (mEmulator == null) return true;
                 // слово, набранное композицией, заменяется итоговым: уходит только разница
-                replaceComposing(text.toString());
+                String said = text.toString();
+                // a lone break is the Enter key; one inside a text (dictation, the keyboard's clipboard) would run what stands before it
+                if (said.length() > 1 && !said.equals("\r\n") && !said.equals(oneLine(said))) {
+                    if (mEmulator.isBracketedPaste()) {
+                        replaceComposing("");
+                        if (mClient.acceptsInput()) mEmulator.paste(said);
+                        cursor += said.length();
+                    } else {
+                        replaceComposing(oneLine(said));
+                        cursor += said.length() - oneLine(said).length();
+                    }
+                } else {
+                    replaceComposing(said);
+                }
                 sentComposing = "";
-                getEditable().clear();
+                restoreRoom();
                 return true;
             }
 
@@ -447,9 +502,9 @@ public final class TerminalView extends View {
                     mClient.logInfo(LOG_TAG, "IME: deleteSurroundingText(" + leftLength + ", " + rightLength + ")");
                 }
                 // The stock Samsung keyboard with 'Auto check spelling' enabled sends leftLength > 1.
-                KeyEvent deleteKey = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL);
-                for (int i = 0; i < leftLength; i++) sendKeyEvent(deleteKey);
-                return super.deleteSurroundingText(leftLength, rightLength);
+                for (int i = 0; i < leftLength; i++) press(KeyEvent.KEYCODE_DEL);
+                cursor -= leftLength;
+                return true;
             }
 
             void sendTextToTerminal(CharSequence text) {

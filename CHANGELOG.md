@@ -10,6 +10,11 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 - Copy as paragraph in the terminal's selection menu: neighboring lines are joined with spaces, without their indents, and a blank
   line still separates paragraphs.
+- Sliding on the keyboard's space bar moves the terminal's cursor left and right.
+
+### Fixed
+
+- Text of several lines from the keyboard, dictated or picked from its clipboard, no longer presses Enter at every line break.
 
 ## [0.15.0] - 2026-12-28
 

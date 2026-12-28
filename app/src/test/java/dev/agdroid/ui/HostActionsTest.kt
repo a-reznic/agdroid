@@ -365,6 +365,33 @@ class HostActionsTest {
         assertEquals("a", typed.toString())
     }
 
+    // перенос строки в надиктованном или вставленном клавиатурой тексте запускал всё, что стояло до него
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun keyboardTextOfSeveralLinesNeverPressesEnterAndASlideOnSpaceSendsArrows() = onMac { mac, _ ->
+        rule.onNodeWithTag("session:$id").performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onAllNodes(hasTestTag("terminal-more") and androidx.compose.ui.test.isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.waitForIdle(); mac.presentReceived.any { "lead.report" in it && "\"leaders\":[]" !in it } }
+        val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first()
+        fun find(v: android.view.View): com.termux.view.TerminalView? = v as? com.termux.view.TerminalView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val view = find(activity.window.decorView)!!
+        val info = android.view.inputmethod.EditorInfo()
+        val keyboard = rule.runOnUiThread<android.view.inputmethod.InputConnection> { view.onCreateInputConnection(info) }
+        fun sends(expected: String, act: () -> Unit) {
+            rule.runOnUiThread { act() }
+            val typed = StringBuilder()
+            rule.waitUntil(10_000) { rule.waitForIdle(); while (true) typed.append((mac.attachInput.poll() ?: break).toChar()); typed.length >= expected.length }
+            assertEquals(expected, typed.toString())
+        }
+        sends("rm a b") { keyboard.setComposingText("rm a\nb", 1); keyboard.commitText("rm a\nb\n", 1) }
+        sends("\r") { keyboard.commitText("\n", 1) }
+        val at = info.initialSelStart + "rm a\nb\n".length + 1
+        sends("\u001b[D\u001b[D\u001b[C") { for (to in listOf(at - 1, at - 2, at - 1)) keyboard.setSelection(to, to) }
+        rule.runOnUiThread { view.mEmulator.append("\u001b[?2004h".toByteArray(), 8) }
+        sends("\u001b[200~a\rb\u001b[201~") { keyboard.commitText("a\nb", 1) }
+    }
+
     // карточка вопроса закрывает переключатель половин: без своего из неё не уйти в другую, не ответив
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aQuestionInASplitLetsGoToTheOtherHalfUnanswered() = onMac { mac, _ ->
