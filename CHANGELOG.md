@@ -6,6 +6,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-28
+
 ### Added
 
 - When a host cannot be reached, its row and the session list say why in plain words: connection refused, timed out, address not
