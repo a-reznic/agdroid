@@ -237,7 +237,7 @@ fun TerminalChrome(
                         }
                     } else
                     Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).testTag("phase"))
+                        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp).testTag("phase"))
                         if (phase == PaneController.Phase.TakenBack || phase is PaneController.Phase.Failed) {
                             Button(onClick = onTakeBack) { Text(stringResource(R.string.take_back)) }
                         }

@@ -4,4 +4,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 if git diff --cached --quiet -- app terminal gradle build.gradle.kts settings.gradle.kts gradle.properties; then exit 0; fi
 echo "pre-commit: ./gradlew :app:testDebugUnitTest"
-./gradlew --quiet :app:testDebugUnitTest
+./gradlew --quiet :app:testDebugUnitTest || {
+  # --quiet names no test, and the next run overwrites the report
+  grep -l '<failure' app/build/test-results/testDebugUnitTest/*.xml 2>/dev/null \
+    | xargs -I{} grep -B1 -A3 '<failure' {} | cut -c1-240 || true
+  exit 1
+}

@@ -192,15 +192,27 @@ class PresentStreamTest {
     private fun pageRequest(token: String, source: String, paneField: String = ",\"pane\":\"$pane\"") =
         send("page.request", """"page":{"page":"$pageId","offer":9,"token":"$token","identity":"r.md","javascript":false,"navigation":false,"browse":false,"persistent":false$paneField,"source":$source}""")
 
+    /** Отвечает на запрос, как настоящий: ответивший без него сразу закрывает канал, и sshlib под нагрузкой принимает это за отказ. */
+    private fun devServer() = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1")).also { dev ->
+        kotlin.concurrent.thread(isDaemon = true) {
+            runCatching { while (true) dev.accept().use { it.getInputStream().read(); it.getOutputStream().write("hi".toByteArray()) } }
+        }
+    }
+
+    private fun get(port: Int) = java.net.Socket("127.0.0.1", port).use {
+        it.soTimeout = 5000
+        it.getOutputStream().write('G'.code)
+        it.getInputStream().readBytes().toString(Charsets.UTF_8)
+    }
+
     @Test fun forwardedPageOpensPhonePortThroughSshAndClosesIt() {
         val s = leading()
-        val dev = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
-        kotlin.concurrent.thread(isDaemon = true) { runCatching { dev.accept().use { it.getOutputStream().write("HTTP/1.0 200 OK\r\n\r\nhi".toByteArray()) } } }
+        val dev = devServer()
         pageRequest("FT", """{"forwarded":{"_0":"http://localhost:${dev.localPort}/"}}""")
         mac.awaitPresent { it.contains("page.state") && it.contains("\"offer\":9") }
         val f = s.pages.shown.value.single().forward!!
         assertEquals("http://localhost:${f.port}/", f.url)
-        val body = java.net.Socket("127.0.0.1", f.port).use { it.soTimeout = 5000; it.getInputStream().readBytes().toString(Charsets.UTF_8) }
+        val body = get(f.port)
         assertTrue(body, body.endsWith("hi"))
         send("page.close", """"page":{"page":"$pageId","reason":"closed"}""")
         mac.awaitPresent { it.contains("page.closed") }
@@ -212,13 +224,12 @@ class PresentStreamTest {
     @Test fun aRefusedForwardUpgradesTheKeyOnceAndGoesThrough() {
         mac.oldKeyOptions = true
         val s = leading()
-        val dev = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
-        kotlin.concurrent.thread(isDaemon = true) { runCatching { while (true) dev.accept().use { it.getOutputStream().write("hi".toByteArray()) } } }
+        val dev = devServer()
         pageRequest("FT", """{"forwarded":{"_0":"http://localhost:${dev.localPort}/"}}""")
         mac.awaitPresent { it.contains("page.state") }
         val port = s.pages.shown.value.single().forward!!.port
         fun load() = java.util.concurrent.CompletableFuture.supplyAsync {
-            java.net.Socket("127.0.0.1", port).use { it.soTimeout = 5000; it.getInputStream().readBytes().toString(Charsets.UTF_8) }
+            get(port)
         }
         assertEquals(listOf("hi", "hi", "hi"), List(3) { load() }.map { it.get(10, java.util.concurrent.TimeUnit.SECONDS) })
         assertTrue(mac.upgrades.toString(), mac.upgrades.single().contains(ecOpenSsh(phone)))
@@ -253,11 +264,10 @@ class PresentStreamTest {
     @Test fun aLinkToTheMacsLoopbackOpensThroughSshAndTheMacNeverHearsOfIt() {
         // a phone browser would look for localhost on the phone; a page the Mac never offered must not be reported to it
         val s = leading()
-        val dev = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
-        kotlin.concurrent.thread(isDaemon = true) { runCatching { dev.accept().use { it.getOutputStream().write("HTTP/1.0 200 OK\r\n\r\nhi".toByteArray()) } } }
+        val dev = devServer()
         assertTrue(s.pages.openLink("http://localhost:${dev.localPort}/"))
         val link = s.pages.shown.value.single()
-        val body = java.net.Socket("127.0.0.1", link.forward!!.port).use { it.soTimeout = 5000; it.getInputStream().readBytes().toString(Charsets.UTF_8) }
+        val body = get(link.forward!!.port)
         assertTrue(body, body.endsWith("hi"))
         s.pages.report(link.page.page) { it.copy(hidden = true) }
         s.pages.closeByUser(link.page.page)
