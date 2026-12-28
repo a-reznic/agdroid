@@ -6,6 +6,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-28
+
 ### Fixed
 
 - An HTML page laid out to the height of the screen (`100vh`) no longer collapses or shows empty.
