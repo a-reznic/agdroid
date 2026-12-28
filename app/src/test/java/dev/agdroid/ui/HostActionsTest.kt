@@ -392,6 +392,19 @@ class HostActionsTest {
         sends("\u001b[200~a\rb\u001b[201~") { keyboard.commitText("a\nb", 1) }
     }
 
+    // открытая в терминале клавиатура оставалась поверх списка сессий
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun leavingATerminalClosesItsKeyboard() = onMac { _, _ ->
+        rule.onNodeWithTag("session:$id").performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onAllNodes(hasTestTag("terminal-more")).fetchSemanticsNodes().isNotEmpty() }
+        val keyboard = org.robolectric.Shadows.shadowOf(ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java))
+        rule.onNodeWithContentDescription(ctx.getString(R.string.key_keyboard)).performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); keyboard.isSoftInputVisible }
+        rule.onNodeWithContentDescription(ctx.getString(R.string.back)).performClick()
+        waitForTag("session:$id")
+        assertTrue("the keyboard is still over the list", !keyboard.isSoftInputVisible)
+    }
+
     // карточка вопроса закрывает переключатель половин: без своего из неё не уйти в другую, не ответив
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aQuestionInASplitLetsGoToTheOtherHalfUnanswered() = onMac { mac, _ ->

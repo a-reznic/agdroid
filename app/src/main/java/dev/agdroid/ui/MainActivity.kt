@@ -268,6 +268,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         return true
     }
 
+    /** Звать до смены экрана: просьба действует, пока жив вид, которому клавиатура открыта. */
+    private fun hideKeyboard() {
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(window.decorView.windowToken, 0)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -297,10 +302,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     if (awake) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-                LaunchedEffect(notified) { notified?.let { screen = it; notified = null } }
+                LaunchedEffect(notified) { notified?.let { if (it !is Screen.Terminal) hideKeyboard(); screen = it; notified = null } }
                 LaunchedEffect(Unit) { UpdateCheck.run(this@MainActivity) }
                 var hosts by remember { mutableStateOf(store.all()) }
                 val back = {
+                    hideKeyboard()
                     screen = when (val s = screen) { is Screen.Terminal -> Screen.HostDetail(s.host); is Screen.Page -> Screen.HostDetail(s.host); else -> Screen.Hosts }
                     hosts = store.all()
                 }

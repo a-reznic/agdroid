@@ -140,7 +140,7 @@
     <string name="short_live">на связи</string>
     <string name="short_taken">ведёт хост</string>
     <string name="short_reconnecting">переподключаюсь…</string>
-    <string name="short_gone">завершена</string>
+    <string name="short_gone">завершён</string>
     <string name="short_failed">не открылась</string>
     <string name="take_back">Забрать</string>
     <string name="key_paste">Вставить</string>
