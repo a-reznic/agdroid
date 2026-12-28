@@ -41,6 +41,8 @@ class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false)
     val anchors: Set<ReviewAnchor> get() = (model.review.cards.map { it.anchor } + model.draft.notes.map { it.anchor } +
         listOfNotNull((model.editor?.target as? Target.Note)?.anchor)).toSet()
 
+    private val isHtml get() = model.review.kind == ReviewKind.HTML
+
     /** Есть заметка на строках, которых в показанном diff нет. */
     val isNarrow: Boolean get() {
         val diff = diff ?: return false
@@ -78,6 +80,7 @@ class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false)
             "submit" -> if (model.submit(b("asks")) == ReviewModel.Submitted.UNANSWERED)
                 return Step.Unanswered(model.review.cards.filter { it.id in model.missing }.map { key(Target.Card(it.id)) })
             "cancel" -> model.cancel()
+            "later" -> model.later()
             "again" -> model.saveAgain(file(0) ?: ReviewAnchor())
             "whole" -> if (wholeFits) { whole = !whole; return Step.Whole }
             "key" -> model.disarm()
@@ -121,9 +124,10 @@ class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false)
         val alert = model.alert
         fun label(button: ReviewModel.Alert.Button, plain: Int) = say(alert?.label.takeIf { alert?.button == button } ?: UiText.of(plain))
         return buildJsonObject {
-            // под последней из своих строк; то, что про весь файл, — сверху
+            // под последней из своих строк, на HTML — у своего элемента; то, что про весь файл, — сверху
             putJsonArray("items") {
-                items.sortedWith(compareBy({ diff?.file(it.anchor) ?: 0 }, { (if (diff != null) diff?.row(it.anchor) else it.anchor.lines?.last) ?: -1 }))
+                items.sortedWith(compareBy({ diff?.file(it.anchor) ?: 0 }, { (if (diff != null) diff?.row(it.anchor) else if (isHtml) it.anchor.lines?.first else it.anchor.lines?.last) ?: -1 },
+                    { if (isHtml) it.anchor.lines?.last ?: -1 else 0 }))
                     .forEach { add(json(it, say)) }
             }
             putJsonObject("bar") {
@@ -137,6 +141,7 @@ class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false)
                 put("saving", model.isSaving)
                 put("submit", label(ReviewModel.Alert.Button.SUBMIT, R.string.review_submit))
                 put("cancel", label(ReviewModel.Alert.Button.CANCEL, R.string.review_cancel))
+                put("away", model.isAway)
                 put("whole", whole)
                 put("wholeFits", wholeFits)
             }
@@ -178,7 +183,8 @@ class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false)
         put("hint", say(when {
             item.card?.kind == ReviewCard.Kind.QUESTION -> UiText.of(R.string.review_hint_answer)
             item.card != null -> UiText.of(R.string.review_hint_reply)
-            place == null -> UiText.of(R.string.review_hint_file)
+            place == null -> UiText.of(if (isHtml) R.string.review_hint_page else R.string.review_hint_file)
+            isHtml -> UiText.of(R.string.review_hint_element)
             exact -> UiText.of(R.string.review_hint_line)
             else -> UiText.of(R.string.review_hint_note, place)
         }))
@@ -203,11 +209,21 @@ class ReviewPage(val model: ReviewModel, private val wholeFits: Boolean = false)
 
         /** Документ, каким страница его раскладывает. */
         fun content(review: Review, document: ReviewContent.Document, pictures: ReviewPictures): String = content(review, pictures) {
+            if (review.kind == ReviewKind.HTML) return@content html(document)
             val markdown = MarkdownPage.isMarkdown(review.path)
             val text = document.lines.joinToString("\n")
             put("format", if (markdown) "markdown" else "text")
             put("text", text)
             if (!markdown && text.toByteArray().size <= MAX_HIGHLIGHT_BYTES) TextPage.grammar(review.path)?.let { put("language", it) }
+        }
+
+        private fun JsonObjectBuilder.html(document: ReviewContent.Document) {
+            val nonce = java.util.UUID.randomUUID().toString()
+            val page = ReviewHtml(OfflinePage.seal(document.lines.joinToString("\n")), nonce)
+            put("format", "html")
+            put("text", page.text)
+            put("nonce", nonce)
+            putJsonArray("anchors") { page.anchors.forEach { add(it.first); add(it.tagEnd); add(it.last ?: 0); add(it.next) } }
         }
 
         fun content(review: Review, diff: ReviewDiff, pictures: ReviewPictures, say: (UiText) -> String): String = content(review, pictures) {

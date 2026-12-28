@@ -29,7 +29,10 @@ sealed interface PageSource {
     /** Loopback-адрес мака (dev-сервер): открывается через проброс порта (`page.forward`). */
     data class Forwarded(val url: String) : PageSource
     /** Проверка документа или diff (agterm #1468); [format] — text, markdown, diff или html. */
-    data class Review(val id: String, val title: String, val format: String) : PageSource
+    data class Review(val id: String, val title: String, val format: String) : PageSource {
+        /** Diff без своего названия: ведущий зовёт его «git diff», в шапке это лишнее (agterm `isUntitledDiff`). */
+        val isUntitledDiff get() = format == "diff" && title == "git diff"
+    }
     /** forwarded и будущие: показать «не умею». */
     data class Other(val kind: String) : PageSource
 

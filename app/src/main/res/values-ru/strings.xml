@@ -452,7 +452,10 @@
     <string name="review_js_inbox">Вопросы</string>
     <string name="review_js_notes">Заметки</string>
     <string name="review_js_file_note">Заметка ко всему файлу</string>
-    <string name="review_js_whole">Файлы целиком</string>
+    <string name="review_js_changes">Правки</string>
+    <string name="review_js_later">Позже</string>
+    <string name="review_hint_element">заметка к этому элементу</string>
+    <string name="review_hint_page">заметка ко всей странице</string>
     <string name="review_old">старая %1$s</string>
     <string name="review_old_line">старая строка %1$s</string>
     <string name="review_old_lines">старые строки %1$s</string>

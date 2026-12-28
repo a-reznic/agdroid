@@ -185,7 +185,7 @@ private fun PageBar(s: PanePages.Shown, ctl: PageControl, onClose: () -> Unit, o
         val site = if (s.page.source is PageSource.Url) dev.agdroid.core.PageRules.site(s.state.address) ?: s.page.identity else null
         val heading = s.state.title?.takeIf { it.isNotBlank() }
         Column(Modifier.weight(1f)) {
-            Text(heading ?: site ?: s.page.identity, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+            if ((s.page.source as? PageSource.Review)?.isUntitledDiff != true) Text(heading ?: site ?: s.page.identity, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             if (heading != null && site != null && !dev.agdroid.core.PageRules.isLocal(site)) Text(site, Modifier.testTag("page-site"), maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

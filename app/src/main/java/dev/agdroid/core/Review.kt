@@ -160,6 +160,8 @@ data class ReviewState(
     val readable: Boolean = true,
     /** Набранное на прошлом экране могло не дойти. */
     val lossy: Boolean = false,
+    /** Показана над чужой сессией: «Позже» вернёт её домой. */
+    val away: Boolean = false,
 )
 
 /** Почему ведущий не принял запрос. */
@@ -188,6 +190,8 @@ data class ReviewView(
     /** Почему проверка сейчас не берёт ввод. */
     val pause: Pause? = null,
     val saving: Boolean = false,
+    /** Показана над чужой сессией. */
+    val away: Boolean = false,
 ) {
     enum class Pause { ENDING, MOVING }
     sealed interface Problem {
@@ -195,6 +199,9 @@ data class ReviewView(
         data object MayBeLost : Problem
     }
 }
+
+/** Чем человек заканчивает с проверкой на этом экране. */
+enum class ReviewExit { SUBMIT, CANCEL, LATER }
 
 /** Кто держит черновик для экрана (agterm `ReviewHolder`). */
 interface ReviewHolder {
@@ -224,6 +231,8 @@ sealed interface ReviewRequest {
     data class Edit(val edit: ReviewEdit, val revision: Int) : ReviewRequest
     data class Submit(val revision: Int) : ReviewRequest
     data object Cancel : ReviewRequest
+    /** Вернуть проверку, показанную над чужой сессией, в свою: ответят позже. */
+    data object Later : ReviewRequest
     /** Ответ на [ReviewPush.Flush]; без токена — последнее слово закрытого экрана. */
     data class Flushed(val token: String?, val answer: ReviewFlush) : ReviewRequest
     /** Текст, который не удалось сохранить, человек выбросил: он мог держать переход на другой экран. */
@@ -259,6 +268,7 @@ object ReviewJson {
         is ReviewRequest.Edit -> case("edit") { put("_0", edit(r.edit)); put("revision", r.revision) }
         is ReviewRequest.Submit -> case("submit") { put("revision", r.revision) }
         ReviewRequest.Cancel -> case("cancel")
+        ReviewRequest.Later -> case("later")
         is ReviewRequest.Flushed -> case("flushed") { r.token?.let { put("_0", it) }; put("_1", flush(r.answer)) }
         ReviewRequest.RefusedTextGone -> case("refusedTextGone")
         is ReviewRequest.Unsent -> case("unsent") { put("_0", r.unsent) }

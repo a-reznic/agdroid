@@ -134,13 +134,13 @@ addEventListener('drop',e=>{if(files(e))stop(e)},true);
 addEventListener('paste',e=>{const i=e.clipboardData?Array.from(e.clipboardData.items):[];if(i.some(x=>x.kind==='file'))stop(e)},true)})();"""
 
 /** Вставка темы и viewport в HTML-файл страницы: `<style id="agterm-theme">` первым в документе. */
-fun injectTheme(html: String, css: String, nonce: String? = null, script: String = "", noScript: Boolean = false): String {
+fun injectTheme(html: String, css: String, nonce: String? = null, script: String = "", noScript: Boolean = false, offline: Boolean = false): String {
     val viewport = if (Regex("<meta[^>]+name\\s*=\\s*[\"']?viewport", RegexOption.IGNORE_CASE).containsMatchIn(html)) ""
         else "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
     val n = nonce?.let { " nonce=\"$it\"" }.orEmpty()
     // без --js страница получает политику и первым же тегом: заголовок ответа WebView применяет не во всех версиях
-    val policy = if (nonce != null && noScript)
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"${dev.agdroid.core.PageBridge.noScriptPolicy(nonce)}\">" else ""
+    val rules = if (offline) dev.agdroid.core.OfflinePage.POLICY else if (nonce != null && noScript) dev.agdroid.core.PageBridge.noScriptPolicy(nonce) else null
+    val policy = rules?.let { "<meta http-equiv=\"Content-Security-Policy\" content=\"$it\">" }.orEmpty()
     val tag = "$policy$viewport<style id=\"agterm-theme\">$css</style><script$n>$FILE_GUARD</script>" +
         if (script.isNotEmpty()) "<script$n>$script</script>" else ""
     // без <head> — после <!doctype>: тег перед ним включил бы режим совместимости, и страница разметилась бы иначе (iOS `DocumentPage.withPolicy`)
@@ -621,7 +621,7 @@ fun PageWeb(
                     val html = withContext(Dispatchers.IO) { fetch(s.path).body }
                     require(html.size <= MarkdownPage.MAX_BYTES) { "document is over 4 MiB" }
                     withContext(Dispatchers.Main) {
-                        w.loadDataWithBaseURL(base, injectTheme(html.toString(Charsets.UTF_8), colors.css(styled = true)), "text/html", "utf-8", null)
+                        w.loadDataWithBaseURL(base, injectTheme(dev.agdroid.core.OfflinePage.seal(html.toString(Charsets.UTF_8)), colors.css(styled = true), offline = true), "text/html", "utf-8", null)
                     }
                 }
                 is PageSource.Pdf, is PageSource.Other, is PageSource.Forwarded, is PageSource.Review -> {} // проброс приходит сюда уже ссылкой, проверка — не сюда (PaneOverlay)

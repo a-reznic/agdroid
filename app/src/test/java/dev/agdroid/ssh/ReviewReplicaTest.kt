@@ -2,6 +2,7 @@ package dev.agdroid.ssh
 
 import dev.agdroid.core.ReviewAnchor
 import dev.agdroid.core.ReviewEdit
+import dev.agdroid.core.ReviewExit
 import dev.agdroid.core.ReviewFailure
 import dev.agdroid.core.ReviewLines
 import dev.agdroid.core.ReviewView
@@ -53,6 +54,7 @@ class ReviewReplicaTest {
         val requests = CopyOnWriteArrayList<String>()
         /** Ответить на правку по-своему; null — как обычно. */
         @Volatile var onEdit: ((String) -> String?)? = null
+        @Volatile var onLater: () -> Unit = {}
         @Volatile var silent = false
         val texts: List<String> get() = synchronized(this) { notes.values.toList() }
 
@@ -72,6 +74,7 @@ class ReviewReplicaTest {
             val (name, body) = Json.parseToJsonElement(request).jsonObject.entries.single()
             val at = (body as JsonObject)["revision"]?.jsonPrimitive?.content?.toInt()
             if (at != null && at != revision) return """{"failed":{"_0":{"stale":{"_0":$revision}}}}"""
+            if (name == "later") onLater()
             if (name == "edit") {
                 onEdit?.invoke(request)?.let { return it }
                 val note = body.getValue("_0").jsonObject.getValue("note").jsonObject
@@ -162,6 +165,21 @@ class ReviewReplicaTest {
         runBlocking(main) { withTimeout(5000) { screen.finish() } }
         assertEquals(listOf("last words"), origin.texts)
         assertEquals("""{"flushed":{"_1":{"saved":{}}}}""", origin.requests.last { "flushed" in it })
+        assertFalse(origin.id in ReviewLosses.ids.value)
+    }
+
+    // ведущий убирает страницу раньше, чем телефон прочтёт его ответ: набранное считалось бы потерянным
+    @Test fun aReviewPutOffTakesWhatWasTypedAlong() {
+        val screen = open()
+        val held = CountDownLatch(1)
+        origin.onLater = { held.await(5, TimeUnit.SECONDS) }
+        screen.saveScreen = { screen.apply(ReviewEdit.Note(second, "just typed")) }
+        val exit = scope.async { screen.exit(ReviewExit.LATER) }
+        until { origin.requests.any { "later" in it } }
+        assertEquals(listOf("just typed"), origin.texts)
+        val finish = scope.async { screen.finish() }
+        held.countDown()
+        runBlocking { withTimeout(5000) { assertNull(exit.await()); finish.await() } }
         assertFalse(origin.id in ReviewLosses.ids.value)
     }
 

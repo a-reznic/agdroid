@@ -9,6 +9,12 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 ### Fixed
 
 - An HTML page laid out to the height of the screen (`100vh`) no longer collapses or shows empty.
+- What you type while a page covers the terminal no longer goes into the terminal under it.
+- An HTML file opened from the terminal can no longer open a connection to a site through a hint in its code.
+
+### Changed
+
+- Headings in Markdown pages are smaller and have no line under them, as in the iPhone app.
 
 ## [0.14.1] - 2026-12-27
 

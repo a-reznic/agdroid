@@ -337,6 +337,34 @@ class HostActionsTest {
         rule.onNodeWithTag("terminal-more").assertDoesNotExist()
     }
 
+    // клавиатура держала связь с терминалом и под страницей: набранное уходило в строку, которой не видно
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun typingUnderAPageDoesNotReachTheTerminalAndReturnsToItAfter() = onMac { mac, _ ->
+        rule.onNodeWithTag("session:$id").performClick()
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onAllNodes(hasTestTag("terminal-more") and androidx.compose.ui.test.isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.waitForIdle(); mac.presentReceived.any { "lead.report" in it && "\"leaders\":[]" !in it } }
+        val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first()
+        fun find(v: android.view.View): com.termux.view.TerminalView? = v as? com.termux.view.TerminalView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val view = find(activity.window.decorView)!!
+        val keyboard = rule.runOnUiThread<android.view.inputmethod.InputConnection> { view.onCreateInputConnection(android.view.inputmethod.EditorInfo()) }
+        fun key(code: Int) = rule.runOnUiThread { for (a in 0..1) activity.dispatchKeyEvent(android.view.KeyEvent(a, code)) }
+        val typed = StringBuilder()
+        fun arrives(text: String) = rule.waitUntil(10_000) { rule.waitForIdle(); while (true) typed.append((mac.attachInput.poll() ?: break).toChar()); text in typed }
+
+        mac.presentOut!!("""{"gen":7,"kind":"page.request","rev":10,"page":{"page":"11111111-1111-1111-1111-111111111111","offer":9,"token":"T","identity":"x","javascript":false,"navigation":false,"browse":false,"persistent":false,"source":{"url":{"_0":"https://example.com/"}}}}""")
+        waitForTag("page-web")
+        rule.waitForIdle()
+        rule.runOnUiThread { keyboard.commitText("rm", 1) }
+
+        mac.presentOut!!("""{"gen":7,"kind":"page.close","rev":11,"page":{"page":"11111111-1111-1111-1111-111111111111","offer":9}}""")
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onAllNodes(hasTestTag("page-web")).fetchSemanticsNodes().isEmpty() }
+        key(android.view.KeyEvent.KEYCODE_A)
+        arrives("a")
+        assertEquals("a", typed.toString())
+    }
+
     // карточка вопроса закрывает переключатель половин: без своего из неё не уйти в другую, не ответив
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun aQuestionInASplitLetsGoToTheOtherHalfUnanswered() = onMac { mac, _ ->

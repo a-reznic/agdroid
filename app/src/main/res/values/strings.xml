@@ -451,7 +451,10 @@
     <string name="review_js_inbox">Inbox</string>
     <string name="review_js_notes">Notes</string>
     <string name="review_js_file_note">File note</string>
-    <string name="review_js_whole">Whole files</string>
+    <string name="review_js_changes">Changes</string>
+    <string name="review_js_later">Later</string>
+    <string name="review_hint_element">note for this element</string>
+    <string name="review_hint_page">note for the whole page</string>
     <string name="review_old">old %1$s</string>
     <string name="review_old_line">old line %1$s</string>
     <string name="review_old_lines">old lines %1$s</string>

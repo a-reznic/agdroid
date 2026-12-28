@@ -71,8 +71,8 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
     private var editors = 0
 
     var onChange: () -> Unit = {}
-    /** Закончить проверку; вернуть отказ, если не вышло. */
-    var onEnd: suspend (submit: Boolean) -> ReviewFailure? = { null }
+    /** Закончить с проверкой; вернуть отказ, если не вышло. */
+    var onEnd: suspend (ReviewExit) -> ReviewFailure? = { null }
     /** Закрыть страницу здесь, а проверку, чей ведущий молчит, оставить открытой. */
     var onLeave: () -> Unit = {}
 
@@ -89,6 +89,7 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
     }
 
     val pause get() = holder.view.value?.pause ?: ReviewView.Pause.ENDING.takeIf { ending }
+    val isAway get() = holder.view.value?.away == true
     val isSaving get() = holder.view.value?.saving == true
 
     /** Что надо знать о последней правке или почему править сейчас нельзя. */
@@ -289,7 +290,7 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
             show(Alert(Alert.Button.SUBMIT, UiText.of(R.string.review_press_again), confirms = true))
             return Submitted.ASKED
         }
-        end(submit = true)
+        end(ReviewExit.SUBMIT)
         return Submitted.SENT
     }
 
@@ -305,17 +306,23 @@ class ReviewModel(val review: Review, private val holder: ReviewHolder, private 
             answers == 0 -> UiText.of(R.string.review_discard_notes, notes)
             else -> UiText.of(R.string.review_discard_both, notes + answers)
         }, confirms = true))
-        end(submit = false)
+        end(ReviewExit.CANCEL)
+    }
+
+    /** Отложить проверку, показанную над чужой сессией: она вернётся в свою. */
+    fun later() {
+        if (!isAway) return
+        if (leave()) end(ReviewExit.LATER) else onChange()
     }
 
     private fun confirmed(button: Alert.Button) = alert?.button == button && alert?.confirms == true
 
-    private fun end(submit: Boolean) {
+    private fun end(exit: ReviewExit) {
         if (ending) return
         disarm()
         ending = true
         scope.launch {
-            val failure = onEnd(submit) ?: return@launch
+            val failure = onEnd(exit) ?: return@launch
             ending = false
             refusal = failure
             onChange()

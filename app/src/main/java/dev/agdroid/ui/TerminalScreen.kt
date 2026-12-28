@@ -658,18 +658,19 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
     }
     DisposableEffect(Unit) { onDispose { TerminalLook.background = null } }
 
+    val compose = remember(controller) { ComposeState(atBottom = ComposePrefs.atBottom(context), drafts, draftPane.orEmpty(), draftSession.orEmpty()) }
     // страница поверх терминала: клавиатура не должна печатать в скрытую под ней строку
     val covered = stream?.pages?.shown?.collectAsState()?.value?.any { !it.state.hidden } == true
     val covering = androidx.compose.runtime.rememberUpdatedState(covered)
     LaunchedEffect(covered) {
         val view = holder[0] ?: return@LaunchedEffect
-        if (covered && view.hasFocus()) {
+        if (covered) {
+            if (!view.hasFocus()) return@LaunchedEffect
             context.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0)
             view.clearFocus()
-        }
+        } else if (!compose.open) view.requestFocus() // иначе первая клавиша поставит фокус на «Назад»
     }
 
-    val compose = remember(controller) { ComposeState(atBottom = ComposePrefs.atBottom(context), drafts, draftPane.orEmpty(), draftSession.orEmpty()) }
     val bars = remember(controller) { PageBars() }
     // без фокуса у терминала первая клавиша аппаратной клавиатуры ставит его на «Назад», и пробел закрывает сессию;
     // ждём разметки: виду без размера Android фокус не даёт
@@ -755,7 +756,7 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
                     setSmoothScroll(ComposePrefs.smoothScroll(ctx))
                     // Nerd Font: значки приглашений (git, папки) вместо квадратов
                     setTypeface(Typeface.createFromAsset(ctx.assets, "fonts/JetBrainsMonoNerdFontMono-Regular.ttf"))
-                    setTerminalViewClient(ViewClient(this, readCtrl = { ctrl.also { if (it) ctrl = false } }, zoomable = { zoomable.value }, onImage = { viewed = it }, onLink = { asked = it }, openOriginal = { original.value }))
+                    setTerminalViewClient(ViewClient(this, covered = { covering.value }, readCtrl = { ctrl.also { if (it) ctrl = false } }, zoomable = { zoomable.value }, onImage = { viewed = it }, onLink = { asked = it }, openOriginal = { original.value }))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     // мак ведёт — размер телефона ему не уходит, и повтора не будет
@@ -857,6 +858,7 @@ fun saveFontSize(c: Context, sp: Float) =
 internal class ViewClient(private val view: TerminalView, private val readCtrl: () -> Boolean, private val zoomable: () -> Boolean,
                          private val onImage: (android.graphics.Bitmap) -> Unit,
                          private val onLink: (String) -> Unit,
+                         private val covered: () -> Boolean = { false },
                          private val openOriginal: () -> ((String, (Boolean) -> Unit) -> Unit)? = { null }) : TerminalViewClient {
     private var sp = storedFontSize(view.context)
     /** Накопленный масштаб жеста: шаг — целый пункт, как в iOS. */
@@ -897,14 +899,15 @@ internal class ViewClient(private val view: TerminalView, private val readCtrl: 
     override fun shouldUseCtrlSpaceWorkaround() = false
     override fun isTerminalViewSelected() = true
     override fun copyModeChanged(copyMode: Boolean) {}
-    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = false
+    // клавиатура держит связь с видом и после потери фокуса: под страницей его ввод останавливаем здесь
+    override fun onKeyDown(keyCode: Int, e: KeyEvent, session: TerminalSession) = covered() && !e.isSystem
     override fun onKeyUp(keyCode: Int, e: KeyEvent) = false
     override fun onLongPress(event: MotionEvent) = false
     override fun readControlKey() = readCtrl()
     override fun readAltKey() = false
     override fun readShiftKey() = false
     override fun readFnKey() = false
-    override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = false
+    override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: TerminalSession) = covered()
     override fun onEmulatorSet() {}
     override fun logError(tag: String, message: String) { android.util.Log.e(tag, message) }
     override fun logWarn(tag: String, message: String) {}

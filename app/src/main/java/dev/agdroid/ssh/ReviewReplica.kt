@@ -4,6 +4,7 @@ import dev.agdroid.core.Review
 import dev.agdroid.core.ReviewContent
 import dev.agdroid.core.ReviewDraft
 import dev.agdroid.core.ReviewEdit
+import dev.agdroid.core.ReviewExit
 import dev.agdroid.core.ReviewFailure
 import dev.agdroid.core.ReviewFailure.Why
 import dev.agdroid.core.ReviewFlush
@@ -64,6 +65,8 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
     private var asked: String? = null
     private var ending = false
     private var ended = false
+    /** Идёт [exit]: он переживает страницу. */
+    private var exiting: CompletableDeferred<Unit>? = null
     private var closing = false
     /** Сколько раз черновик на экране менял кто-то ещё. */
     private var outsideChanges = 0
@@ -85,7 +88,7 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
         waiting.forEach { draft = draft.applying(it) }
         val problem = refusal?.let(Problem::Refused) ?: Problem.MayBeLost.takeIf { lossy || s.review.id in ReviewLosses.ids.value }
         // номера правок считает ведущий: показываем последний подтверждённый
-        _view.value = ReviewView(draft.copy(revision = s.draft.revision), s.unsaved, problem, pause, sending != null || waiting.isNotEmpty())
+        _view.value = ReviewView(draft.copy(revision = s.draft.revision), s.unsaved, problem, pause, sending != null || waiting.isNotEmpty(), s.away)
     }
 
     // ---- чтение
@@ -194,6 +197,28 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
         else -> "the last change was not taken"
     }
 
+    /** Закончить с проверкой здесь; null — вышло. */
+    suspend fun exit(exit: ReviewExit): ReviewFailure? {
+        val done = CompletableDeferred<Unit>().also { exiting = it }
+        try {
+            return when (exit) {
+                ReviewExit.SUBMIT -> submit()
+                ReviewExit.CANCEL -> cancel()
+                ReviewExit.LATER -> later()
+            }
+        } finally { done.complete(Unit) }
+    }
+
+    /** Вернуть проверку в её сессию, когда всё набранное здесь подтверждено. */
+    private suspend fun later(): ReviewFailure? {
+        saveEditor()
+        unsaved?.let { return it }
+        return ending {
+            settled()
+            refusal ?: if (waiting.isNotEmpty()) ReviewFailure.Local(Why.GONE) else failure(ReviewRequest.Later)
+        }
+    }
+
     /** Отправить ответ, каким человек его сейчас видит, когда всё подтверждено; null — принят. Чужая правка его отменяет. */
     suspend fun submit(): ReviewFailure? = ending {
         val seen = outsideChanges
@@ -227,6 +252,9 @@ class ReviewReplica(private val client: PageServeClient, private val scope: Coro
 
     /** Экран закрыт: дослать набранное, сказать ведущему, что больше ничего не будет, и закрыть канал. */
     suspend fun finish() {
+        // ведущий убирает страницу раньше, чем сюда дойдёт его ответ
+        exiting?.await()
+        if (ended) return withContext(Dispatchers.IO) { client.close() }
         saveEditor()
         saveScreen = null
         closing = true

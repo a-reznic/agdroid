@@ -27,7 +27,7 @@ class ReviewModelTest {
     private val content = ReviewContent.of("one\ntwo\nthree\n", review)
     private val second = ReviewAnchor(lines = ReviewLines(2, 2))
     private val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
-    private var ended: Boolean? = null
+    private var ended: ReviewExit? = null
 
     private val holder = object : ReviewHolder {
         override val view = MutableStateFlow<ReviewView?>(ReviewView(ReviewDraft(replies = mapOf("A1" to ReviewReply(listOf("a"), seeded = true)))))
@@ -40,7 +40,7 @@ class ReviewModelTest {
         }
         override fun refusedTextIsGone() { given++ }
     }
-    private val model = ReviewModel(review, holder, scope).also { it.onEnd = { submit -> ended = submit; null } }
+    private val model = ReviewModel(review, holder, scope).also { it.onEnd = { exit -> ended = exit; null } }
     private val page = ReviewPage(model)
 
     @After fun tearDown() { model.close(); scope.cancel() }
@@ -124,7 +124,7 @@ class ReviewModelTest {
         say("""{"do":"choose","card":"A2","index":0}""")
         assertEquals("false", item("card A2").getValue("missing").jsonPrimitive.content)
         assertEquals(ReviewPage.Step.None, say("""{"do":"submit"}"""))
-        assertEquals(true, ended)
+        assertEquals(ReviewExit.SUBMIT, ended)
     }
 
     @Test fun cancellingAsksOnceThereIsAnythingToLose() {
@@ -136,12 +136,12 @@ class ReviewModelTest {
         model.cancel()
         assertNull(ended)
         model.cancel()
-        assertEquals(false, ended)
+        assertEquals(ReviewExit.CANCEL, ended)
     }
 
     @Test fun nothingTypedIsCancelledAtOnce() {
         model.cancel()
-        assertEquals(false, ended)
+        assertEquals(ReviewExit.CANCEL, ended)
     }
 
     // второй редактор закрывал первый, и опоздавшее сообщение первого писало его текст в чужое место

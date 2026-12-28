@@ -554,7 +554,7 @@ iPhone закрывает канал (`iOS/Pages/PageLink.swift:58-61`). Все 
 ### 4.5 Проверка документа или diff (#1468, `page.review`)
 
 Есть только в master (4e59afc0), в релизе 0.49.1 нет. agdroid вид `page.review` пока не объявляет. Снято 27.12 с agterm-server
-из master. Источник страницы `{"review":{"id","title","format"}}`, `format` — `{"markdown":{}}`, `{"diff":{}}`, `{"html":{}}` или
+из master, 28.12 повторено на e6ea7ba8. Источник страницы `{"review":{"id","title","format"}}`, `format` — `{"markdown":{}}`, `{"diff":{}}`, `{"html":{}}` или
 `{"text":{"path"}}`.
 
 - `resource` с путями `state` (JSON `ReviewState`), `text` (документ или патч со строками вокруг правок), `whole` (патч с
@@ -565,6 +565,10 @@ iPhone закрывает канал (`iOS/Pages/PageLink.swift:58-61`). Все 
 - `reply.response`: `{"done":{"revision":N}}` или `{"failed":{"_0":{"stale":{"_0":N}}}}` (ещё `refused`, `open`, `notSaved`, `ended`, `unknown`).
 - `review.push.data`: `{"refresh":{}}`, `{"flush":{"_0":токен}}`, `{"resume":{"_0":токен}}`. На `flush` отвечают `flushed` с тем же токеном,
   ввод стоит до `resume`.
+- С 5ca6eeb9 (#1479): `ReviewState.away: true`, пока проверка показана над чужой сессией (`review move`), иначе поля нет. `{"later":{}}`
+  возвращает её в свою сессию, набранное остаётся. `{"close":{}}` — закрытие командой, телефон его не шлёт.
+- На `later`, `submit`, `cancel` ведущий убирает страницу раньше, чем до телефона дойдёт ответ: экран ждёт ответа и после него
+  ничего не дошлёт.
 
 ### 4.5 Конец канала
 

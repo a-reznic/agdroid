@@ -144,14 +144,11 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
         val model = this.model ?: ReviewModel(state.review, replica, scope).also {
             this.model = it
             it.onChange = ::changed
-            it.onEnd = { submit -> hideKeyboard(); if (submit) replica.submit() else replica.cancel() }
+            it.onEnd = { exit -> hideKeyboard(); replica.exit(exit) }
             it.onLeave = { onLeave() }
         }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return UiText.of(R.string.review_old_webview)
         val content = replica.source?.content ?: return UiText.of(R.string.review_unreadable)
-        // HTML — следующий этап; телефон таких проверок пока и не просит
-        if (state.review.kind == dev.agdroid.core.ReviewKind.HTML)
-            return UiText.of(R.string.page_unsupported, state.review.kind.name.lowercase())
         page = ReviewPage(model, wholeFits = content is ReviewContent.Diff && state.wholeFits)
         return null
     }
@@ -159,7 +156,7 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
     private fun shell(): String {
         fun asset(name: String) = ctx.assets.open(name).bufferedReader().use { it.readText() }
         return ReviewPage.shell(asset("markdown/page.css") + "\n" + asset("review/review.css"), css(),
-            listOf("markdown/markdown-it-14.1.0.min.js", "markdown/highlight-11.11.1.min.js", "review/shared.js", "review/document.js", "review/diff.js").map(::asset),
+            listOf("markdown/markdown-it-14.1.0.min.js", "markdown/highlight-11.11.1.min.js", "review/shared.js", "review/document.js", "review/diff.js", "review/render.js").map(::asset),
             WORDS.mapValues { (_, id) -> ctx.getString(id) }, nonce = java.util.UUID.randomUUID().toString().replace("-", ""))
     }
 
@@ -372,7 +369,8 @@ class ReviewScreen(private val ctx: Context, private val pageId: String, private
             "Show notes" to R.string.review_js_show_notes, "Hide notes" to R.string.review_js_hide_notes,
             "Not saved, try again" to R.string.review_js_again, "Saving" to R.string.review_js_saving,
             "Files" to R.string.review_js_files, "Contents" to R.string.review_js_contents, "Inbox" to R.string.review_js_inbox,
-            "Notes" to R.string.review_js_notes, "File note" to R.string.review_js_file_note, "Whole files" to R.string.review_js_whole,
+            "Notes" to R.string.review_js_notes, "File note" to R.string.review_js_file_note, "Changes" to R.string.review_js_changes, "Later" to R.string.review_js_later,
+            "file note" to R.string.review_js_file_note, "line %1\$s" to R.string.review_line, "lines %1\$s" to R.string.review_lines,
             "no content changes" to R.string.review_js_no_changes, "⋯ 1 unchanged line" to R.string.review_js_gap_one, "⋯ {n} unchanged lines" to R.string.review_js_gap,
         )
     }

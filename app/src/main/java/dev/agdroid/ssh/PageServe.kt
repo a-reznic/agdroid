@@ -7,6 +7,7 @@ import dev.agdroid.core.Remote
 import dev.agdroid.core.ReviewPush
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -34,7 +35,9 @@ fun HostConnection.pageServe(token: String, onClosed: () -> Unit = {}): PageServ
  * Клиент канала `page-serve`: [fetch] просит файл по абсолютному пути на маке и ждёт ответ целиком.
  * Не больше 8 запросов в полёте, как у мака: лишние ждут своей очереди, а не получают отказ.
  */
-class PageServeClient(private val session: Session, private val onClosed: () -> Unit) : AutoCloseable {
+class PageServeClient(input: InputStream, private val out: OutputStream, private val end: () -> Unit, private val onClosed: () -> Unit) : AutoCloseable {
+    constructor(session: Session, onClosed: () -> Unit) : this(session.stdout, session.stdin, session::close, onClosed)
+
     class Response(val mimeType: String, val body: ByteArray)
     open class Failed(message: String) : IOException(message)
     /** Ответа не было: канал оборвался или мак молчал — в отличие от отказа мака. */
@@ -62,7 +65,6 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
     /** Ответ на `log.tail`: null — файл не менялся с [stamp]. */
     class LogRead(val stamp: kotlinx.serialization.json.JsonObject, val offset: Long, val bytes: ByteArray)
 
-    private val out: OutputStream = session.stdin
     private val nextId = AtomicInteger(1)
     private val pending = ConcurrentHashMap<Int, Pending>()
     private val inFlight = Semaphore(MAX_IN_FLIGHT)
@@ -74,7 +76,7 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
     init {
         thread(name = "page-serve", isDaemon = true) {
             try {
-                session.stdout.bufferedReader().useLines { lines ->
+                input.bufferedReader().useLines { lines ->
                     for (line in lines) {
                         if (line.length > PageServeFrame.MAX_LINE) break
                         val f = PageServeFrame.parse(line) ?: break
@@ -98,7 +100,7 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
             } finally {
                 closed = true
                 pending.keys.toList().forEach { id -> pending[id]?.let { it.lost = true; it.error = "channel closed" }; finish(id) }
-                runCatching { session.close() }
+                runCatching { end() }
                 onClosed()
             }
         }
@@ -153,7 +155,7 @@ class PageServeClient(private val session: Session, private val onClosed: () -> 
 
     private fun send(line: String) = synchronized(out) { out.write((line + "\n").toByteArray()); out.flush() }
 
-    override fun close() { closed = true; runCatching { session.close() } }
+    override fun close() { closed = true; runCatching { end() } }
 
     companion object {
         const val MAX_IN_FLIGHT = 8
