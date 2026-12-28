@@ -6,6 +6,11 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+### Fixed
+
+- Messages about a paired agterm-server host say "host" instead of calling it a Mac, and pairing tells how to show a code there.
+- When only the half of a split you were looking at ends, the phone says that this terminal ended, not the whole session.
+
 ## [0.15.1] - 2026-12-28
 
 ### Added

@@ -82,7 +82,7 @@ class TerminalChromeTest {
 
     @Test fun takenBackOffersTakeBack() {
         show(PaneController.Phase.TakenBack)
-        rule.onNodeWithText("Сессию ведёт мак: смотрите, печатать нельзя").assertExists()
+        rule.onNodeWithText("Сессию ведёт хост: смотрите, печатать нельзя").assertExists()
         rule.onNodeWithText("Забрать").performClick()
         assertEquals(1, takes)
     }
@@ -283,7 +283,7 @@ class TerminalChromeTest {
                 TerminalChrome("agdroid-test", PaneController.Phase.TakenBack, false, onTakeBack = {}, onKey = {}, onCtrl = {}, subtitle = "mac") { Box(it) }
             }
         }
-        rule.onNodeWithText("ведёт мак").assertExists()
+        rule.onNodeWithText("ведёт хост").assertExists()
     }
 
     @Test fun arrowsFormInvertedT() {

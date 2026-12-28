@@ -192,7 +192,7 @@ class PageScreenTest {
         mac.pageAttachReply = """{"ok":false,"error":"a page on this Mac's loopback cannot be shown on another Mac"}"""
         show()
         waitTag("page-message")
-        rule.onNodeWithText("Эта страница на localhost мака: открывается только там").assertExists()
+        rule.onNodeWithText("Эта страница на localhost хоста: открывается только там").assertExists()
         rule.onNodeWithText("Назад").performClick()
         assertEquals(1, backs)
     }
@@ -208,14 +208,14 @@ class PageScreenTest {
         mac.pageAttachReply = page("""{"forwarded":{"port":5173}}""")
         show()
         waitTag("page-message")
-        rule.onNodeWithText("Такую страницу телефон пока показать не может (forwarded). Откройте её на маке.").assertExists()
+        rule.onNodeWithText("Такую страницу телефон пока показать не может (forwarded). Откройте её на хосте.").assertExists()
     }
 
     @Test fun silentMacShowsReconnectingBanner() {
         mac.pageAttachReply = ""
         show()
         waitTag("page-banner")
-        rule.onNodeWithText("Переподключаюсь: мак не ответил", substring = true).assertExists()
+        rule.onNodeWithText("Переподключаюсь: хост не ответил", substring = true).assertExists()
     }
 
     @Test fun pageRowInListOpens() {

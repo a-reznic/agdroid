@@ -183,7 +183,7 @@ class SessionsScreenTest {
     @Test fun retryingShowsReasonAndButton() {
         val retries = IntArray(1)
         show(CatalogStream.State(CatalogStream.Status.Retrying(UiText.raw("timeout"))), retries = retries)
-        rule.onNodeWithText("Нет связи: timeout. Сессии на маке работают, повторю сам.").assertExists()
+        rule.onNodeWithText("Нет связи: timeout. Сессии на хосте работают, повторю сам.").assertExists()
         rule.onNodeWithText("Повторить").performClick()
         assertEquals(1, retries[0])
     }
@@ -195,7 +195,7 @@ class SessionsScreenTest {
 
     @Test fun emptyMac() {
         show(CatalogStream.State(CatalogStream.Status.Live, emptyList(), fresh = true))
-        rule.onNodeWithText("На маке нет открытых сессий").assertExists()
+        rule.onNodeWithText("На хосте нет открытых сессий").assertExists()
     }
 
     @Test fun connectingHasNoRetryButton() {
