@@ -37,6 +37,12 @@ class OwnPagesWebTest {
         rule.waitUntil(15_000) { seesRed() }
     }
 
+    /** Просто спать нельзя: без обращения к правилу экран стоит. */
+    private fun live(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { rule.waitForIdle(); Thread.sleep(50) }
+    }
+
     private fun seesRed(): Boolean {
         val b = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return false
         return (0 until b.height step 20).any { b.getPixel(b.width / 2, it) == red }
@@ -84,7 +90,7 @@ class OwnPagesWebTest {
         }
         val error = hasTestTag("page-error")
         rule.waitUntil(15_000) { rule.onAllNodes(error).fetchSemanticsNodes().isNotEmpty() }
-        Thread.sleep(1_500) // всё, что WebView ещё скажет об этой загрузке
+        live(1_500) // всё, что WebView ещё скажет об этой загрузке
         rule.onNode(error).assertExists()
         there = true
         rule.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(dev.agdroid.R.string.page_reload)).performClick()
@@ -102,7 +108,7 @@ class OwnPagesWebTest {
                     { PageServeClient.Response("text/html", "<style>$css</style><div style='height:600px'></div>".toByteArray()) }, Modifier.fillMaxSize())
             }
         }
-        Thread.sleep(1_500) // первая тема показана
+        live(1_500) // первая тема показана
         org.junit.Assert.assertFalse(seesRed())
         look = dev.agdroid.core.HostLook(background = to)
         rule.waitUntil(15_000) { seesRed() }

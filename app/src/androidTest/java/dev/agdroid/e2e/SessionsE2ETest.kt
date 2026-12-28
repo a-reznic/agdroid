@@ -29,7 +29,8 @@ class SessionsE2ETest {
         val expected = InstrumentationRegistry.getArguments().getString("sessions").orEmpty().split('|').filter { it.isNotBlank() }
         rule.onNodeWithText(host!!.name).performClick()
         for (name in expected) {
-            rule.waitUntil(20_000) { rule.onAllNodes(hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            // только что запущенный эмулятор показывает запрос PIN лишь через 20 секунд
+            rule.waitUntil(60_000) { rule.onAllNodes(hasText(name, substring = true)).fetchSemanticsNodes().isNotEmpty() }
         }
         rule.onNodeWithText(rule.activity.getString(R.string.banner_connecting)).assertDoesNotExist()
     }

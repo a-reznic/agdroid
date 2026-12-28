@@ -47,6 +47,7 @@ class PagesE2ETest {
         var last = ""
         val until = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < until) {
+            rule.waitForIdle() // без обращения к правилу экран стоит, и страница не загрузится
             val got = LinkedBlockingQueue<String>()
             var asked = 0
             rule.activity.runOnUiThread {
