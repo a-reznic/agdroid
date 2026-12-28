@@ -16,7 +16,7 @@ over a pane from the phone.
   <img src="docs/readme/settings-light.png" width="24%" alt="Settings: theme, language, security">
 </p>
 <p>
-  <img src="docs/readme/terminal.png" width="100%" alt="A live terminal pane on a tablet">
+  <img src="docs/readme/terminal.png" width="100%" alt="A Claude Code session on a tablet">
 </p>
 <p>
   <img src="docs/readme/diff.png" width="49%" alt="A diff page on a tablet">
