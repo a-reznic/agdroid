@@ -15,6 +15,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 ### Fixed
 
 - Text of several lines from the keyboard, dictated or picked from its clipboard, no longer presses Enter at every line break.
+- Copying several lines from the terminal keeps their line breaks: after the screen was redrawn, they could be copied as one line
+  padded with spaces.
 - A wide table in the Mac's panel over the terminal is no longer cut where the screen has room for it.
 
 ## [0.15.0] - 2026-12-28

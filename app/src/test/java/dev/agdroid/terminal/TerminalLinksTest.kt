@@ -113,6 +113,17 @@ class TerminalLinksTest {
         assertEquals("甲 乙\n\nShip it.", TextSelectionCursorController.paragraphs("\u3000甲\n\u3000乙\n\u3000\n  Ship it."))
     }
 
+    // строка помнила перенос и после очистки: текст, напечатанный на её месте, копировался одной строкой с пробелами до края
+    @Test fun linesPrintedOverAWrappedOneCopyWithTheirBreaks() {
+        val long = "abcdefghijklmnopqrstuvwxy" // две строки экрана по 20 знаков
+        fun copied(then: String) = screen(20, long + then).getSelectedText(0, 0, 19, 1).trimEnd()
+        assertEquals(long, copied("")) // сам перенос не теряется
+        assertEquals("one\ntwo", copied("\u001b[H\u001b[2Jone\r\ntwo"))
+        assertEquals("one\ntwo", copied("\u001b[H\u001b[Kone\r\n\u001b[Ktwo"))
+        assertEquals("one\n" + long.take(20), copied("\u001b[H\u001b[Lone")) // вставленная строка сдвинула перенесённую
+        assertEquals(long, screen(20, long + "\u001b[H\u001b[Lone").getSelectedText(0, 1, 19, 2).trimEnd())
+    }
+
     @Test fun aSelectionOffersTheLinkOnlyWhenItLiesInOne() {
         val e = screen(30, "go https://example.com/a now\r\n")
         assertEquals("https://example.com/a", TerminalLinks.selected(e.screen, 30, 6, 3, 0, 23, 0))

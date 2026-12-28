@@ -1,6 +1,7 @@
 /*
  * Modified by the agdroid authors (2026) from Termux terminal-emulator v0.118.3 (Apache License 2.0):
- * selected text has kitty image placeholder cells as blanks.
+ * selected text has kitty image placeholder cells as blanks;
+ * a row forgets that it was wrapped once its last column is written or erased, and the mark moves with a copied row.
  */
 package com.termux.terminal;
 
@@ -429,7 +430,9 @@ public final class TerminalBuffer {
         for (int y = 0; y < h; y++) {
             int y2 = copyingUp ? y : (h - (y + 1));
             TerminalRow sourceRow = allocateFullLineIfNecessary(externalToInternalRow(sy + y2));
-            allocateFullLineIfNecessary(externalToInternalRow(dy + y2)).copyInterval(sourceRow, sx, sx + w, dx);
+            TerminalRow row = allocateFullLineIfNecessary(externalToInternalRow(dy + y2));
+            row.copyInterval(sourceRow, sx, sx + w, dx);
+            if (dx + w == mColumns) row.mLineWrap = sx + w == mColumns && sourceRow.mLineWrap;
         }
     }
 
@@ -456,7 +459,10 @@ public final class TerminalBuffer {
         if (row  < 0 || row >= mScreenRows || column < 0 || column >= mColumns)
             throw new IllegalArgumentException("TerminalBuffer.setChar(): row=" + row + ", column=" + column + ", mScreenRows=" + mScreenRows + ", mColumns=" + mColumns);
         row = externalToInternalRow(row);
-        allocateFullLineIfNecessary(row).setChar(column, codePoint, style);
+        TerminalRow line = allocateFullLineIfNecessary(row);
+        line.setChar(column, codePoint, style);
+        // or lines printed later over a wrapped one copy as one line padded with blanks
+        if (column + Math.max(WcWidth.width(codePoint), 1) >= mColumns) line.mLineWrap = false;
     }
 
     public long getStyleAt(int externalRow, int column) {

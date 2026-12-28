@@ -25,6 +25,7 @@ Changes against the original:
 - `TerminalEmulator` ignores a color index of OSC 104 (reset color) that is no number or past the palette; it threw, which closed the app. A bare OSC 104 leaves the foreground, background and cursor colors.
 - A theme change keeps the colors (`TerminalColors.applyDefaults`) and the cursor style (`TerminalEmulator.applyDefaultCursorStyle`) a program set itself, and `TerminalRenderer` fills the background a program set with OSC 11.
 - `TerminalEmulator.paste` refuses text with line breaks when the program did not turn bracketed paste on, as agterm's iPhone app does, and sends the text with its brackets in one write; the middle mouse button pastes through `TerminalSessionClient`.
+- `TerminalBuffer`: a row forgets that it was wrapped once its last column is written or erased, and the mark moves with a copied row. Termux kept it, so lines printed over an old wrapped one were copied as one line padded with blanks.
 - A touch that stops a glide opens neither the keyboard nor a link.
 - `TerminalView.onScreenUpdated` keeps scrolled-back history pinned on the same rows as new output arrives instead of snapping to the bottom, and typing returns to the bottom (`TerminalView.scrollToBottom`), as agterm's iPhone app does; history erased by the program (`TerminalEmulator.isHistoryErased`) returns to the bottom too.
 
