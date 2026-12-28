@@ -6,6 +6,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-28
+
 ### Added
 
 - Copy as paragraph in the terminal's selection menu: neighboring lines are joined with spaces, without their indents, and a blank
