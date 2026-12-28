@@ -708,7 +708,7 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
         composeColors = ComposeColors(Color(background), Color(foreground)),
         overlay = {
             if (stream != null) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalHostLook provides look) { PaneOverlay(stream.pages, bars) }
+                androidx.compose.runtime.CompositionLocalProvider(LocalHostLook provides look) { PaneOverlay(stream.pages, bars, interactive = phase == PaneController.Phase.Live) }
                 HudOverlay(stream, Color(background), Color(foreground)) // над страницами, как на маке
             }
         },

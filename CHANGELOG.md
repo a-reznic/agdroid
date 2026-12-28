@@ -6,6 +6,12 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+### Added
+
+- Reviews: when an agent asks you to read a document, a diff or an HTML page (`agtermctl review open`), it opens on the phone.
+  Tap a line to write a note, answer the agent's questions and press Submit. Notes are saved on the Mac as you type and move
+  with you between the Mac, the phone and the tablet. Needs agterm 0.50.0 on the Mac.
+
 ## [0.14.2] - 2026-12-28
 
 ### Fixed

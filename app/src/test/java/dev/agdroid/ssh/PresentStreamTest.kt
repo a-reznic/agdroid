@@ -278,10 +278,11 @@ class PresentStreamTest {
         mac.presentDrop!!()
         val back = runBlocking { withTimeout(5000) { s.pages.shown.first { l -> l.any { it.page.page != first } } } }.single()
         assertTrue(back.state.hidden)
-        s.setLeading(false)
+        s.pause()
         assertTrue(s.pages.shown.value.isEmpty())
-        s.setLeading(true)
-        s.pages.closeByUser(s.pages.shown.value.single().page.page)
+        s.resume()
+        val again = runBlocking { withTimeout(5000) { s.pages.shown.first { it.isNotEmpty() } } }.single()
+        s.pages.closeByUser(again.page.page)
         s.setLeading(false); s.setLeading(true)
         assertTrue(s.pages.shown.value.isEmpty())
     }
@@ -339,10 +340,7 @@ class PresentStreamTest {
     }
 
     @Test fun pageRejectionsAndOneSlot() {
-        val s = start(); live(s)
-        pageRequest("PT", """{"markdown":{"path":"/n/r.md"}}""")
-        mac.awaitPresent { it.contains("page.rejected") && it.contains("left this pane") } // не ведём
-        s.setLeading(true)
+        val s = leading()
         pageRequest("PT", """{"forwarded":{"port":5173}}""")
         mac.awaitPresent { it.contains("page.rejected") && it.contains("cannot show a forwarded page") }
         pageRequest("PT", """{"url":{"_0":"http://app.localhost:3000/"}}""")
@@ -384,8 +382,25 @@ class PresentStreamTest {
         mac.awaitPresent { it == """{"gen":7,"kind":"page.closed","rev":0,"page":{"offer":9,"page":"$pageId"}}""" }
         pageRequest("PT", """{"url":{"_0":"https://example.com/"}}""")
         mac.awaitPresent { it.contains("page.state") }
-        s.setLeading(false)
+        s.pause()
         runBlocking { withTimeout(5000) { s.pages.shown.first { it.isEmpty() } } } // уход снимает молча
+    }
+
+    // телефон снимал страницу молча, мак считал её показанной здесь, и проверка пропадала с обоих устройств
+    @Test fun aPageOfAPaneTakenByAnotherDeviceStaysUntilTheMacMovesIt() {
+        val s = leading()
+        pageRequest("PT", """{"url":{"_0":"https://example.com/"}}""")
+        mac.awaitPresent { it.contains("page.state") }
+        s.setLeading(false)
+        mac.awaitPresent { it.contains("lead.report") && it.contains("\"leaders\":[]") }
+        send("page.close", """"page":{"page":"$pageId","reason":"channel-lost"}""")
+        val answer = mac.awaitPresent { it.contains("page.closed") || it.contains("page.rejected") }
+        assertTrue(answer, "page.closed" in answer && "channel-lost" in answer)
+        assertTrue(s.pages.shown.value.isEmpty())
+        // предложение, пришедшее вслед ушедшему лиду: отказ закончил бы страницу на маке
+        pageRequest("PT", """{"url":{"_0":"https://example.com/"}}""")
+        val taken = mac.awaitPresent { it.contains("page.state") || it.contains("page.rejected") }
+        assertTrue(taken, "page.state" in taken)
     }
 
     @Test fun closeWithdrawsLeadAndRejectsAsk() {

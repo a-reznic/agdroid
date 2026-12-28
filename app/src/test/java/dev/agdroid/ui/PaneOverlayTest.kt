@@ -16,6 +16,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -51,13 +54,15 @@ class PaneOverlayTest {
 
     private fun send(kind: String, body: String) { mac.presentOut!!("""{"gen":7,"kind":"$kind","rev":${rev++},$body}""") }
 
+    private var interactive by androidx.compose.runtime.mutableStateOf(true)
+
     private fun show(under: @androidx.compose.runtime.Composable () -> Unit = {}) {
         stream = PresentStream({ HostConnection.open("127.0.0.1", mac.port, "me", HostCheck.Pinned(mac.hostKeyLine), HostConnection.Auth.Key(phone)) }, "S", pane, backoffMs = { 50 })
         stream.start()
         runBlocking { withTimeout(5000) { stream.link.first { it == PresentStream.Link.LIVE } } }
         stream.setLeading(true)
         mac.awaitPresent { it.contains("lead.report") && it.contains(pane) }
-        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { Box(Modifier.fillMaxSize()) { under(); PaneOverlay(stream.pages) }; AskDialog(stream) } }
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { Box(Modifier.fillMaxSize()) { under(); PaneOverlay(stream.pages, interactive = interactive) }; AskDialog(stream) } }
     }
 
     private fun waitTag(tag: String) = rule.waitUntil(5000) { rule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
@@ -76,6 +81,21 @@ class PaneOverlayTest {
         rule.onNodeWithContentDescription("Закрыть страницу").performClick()
         waitGone("pane-page")
         mac.awaitPresent { it.contains("page.closed") && !it.contains("reason") }
+    }
+
+    // касание чужой панели закрыло бы страницу на устройстве, которое её теперь ведёт
+    @Test fun aPageOfAPaneAnotherDeviceTookIgnoresTouches() {
+        show()
+        openUrlPage()
+        waitTag("pane-page")
+        interactive = false
+        val cross = rule.onNodeWithTag("page-close")
+        cross.performTouchInput { click() }
+        cross.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) // так нажимает TalkBack
+        rule.onNodeWithTag("pane-page").assertExists()
+        interactive = true
+        cross.performTouchInput { click() }
+        waitGone("pane-page")
     }
 
     // страницы нет (WebView в Robolectric её не покажет), а проверку всё равно можно отменить — и не с первого раза, если есть заметки

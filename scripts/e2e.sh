@@ -116,6 +116,26 @@ grep -q "OK (1 test)" <<<"$out" || exit 1
 grep -q '"id":"keep"' <<<"$answer" && echo "ответ на вопрос дошёл до мака: keep" || { echo "ответа нет: $answer"; exit 1; }
 grep -q '"selected":\["b"\]' <<<"$choice" && echo "выбор из списка дошёл до мака: b" || { echo "выбора нет: $choice"; exit 1; }
 
+# проверка документа: телефон отвечает на вопрос агента и отправляет, ответ приходит команде, которая её открыла
+if $CTL review open --help >/dev/null 2>&1; then
+  rdir="$(mktemp -d /tmp/agdroid-review.XXXXXX)"
+  printf 'план agdroid e2e\nкэш\n' > "$rdir/plan.txt"
+  echo '[{"kind":"question","lines":"2","text":"Где кэш?","options":[{"label":"sqlite"},{"label":"memory"}]}]' > "$rdir/cards.json"
+  cleanup+=('rm -rf "$rdir"')
+  $CTL review open "$rdir/plan.txt" --cards "$rdir/cards.json" --target "$psid" --wait > "$rdir/answer" 2> "$rdir/id" &
+  rpid=$!
+  out="$(adb shell am instrument -w -e session agdroid-test -e class dev.agdroid.e2e.ReviewE2ETest \
+    dev.agdroid.test/androidx.test.runner.AndroidJUnitRunner)"
+  grep -m1 -A1 "^Error in\|AssertionError" <<<"$out" || true
+  echo "$out" | tail -3
+  # не отправленную закрываем: она держала бы сессию в blocked
+  grep -q "OK (1 test)" <<<"$out" || { $CTL review cancel "$(grep -oE '[0-9A-F-]{36}' "$rdir/id" | head -1)" >/dev/null; wait $rpid || true; exit 1; }
+  wait $rpid || true
+  grep -q '"memory"' "$rdir/answer" && echo "ответ на проверку дошёл до мака: memory" || { echo "ответа на проверку нет: $(cat "$rdir/answer")"; exit 1; }
+else
+  echo "проверка документа пропущена: agterm на маке старше 0.50.0"
+fi
+
 # уведомление: тестовой сессии статус blocked, служба замечает и показывает уведомление, нажатие открывает сессию
 sid="$(jq -r '.result.remote.sessions[] | select(.name=="agdroid-test") | .id' <<<"$TREE")"
 $CTL session status blocked --target "$sid" >/dev/null

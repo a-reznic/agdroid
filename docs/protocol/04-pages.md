@@ -288,7 +288,7 @@ URL-страницы — первым `page.state` (`Core/AppStore+PageMove.swif
 
 | reason | когда |
 |---|---|
-| `"the phone left this pane"` | поток ещё не согласован / телефон уже не на этой панели |
+| `"the phone left this pane"` | поток ещё не согласован. Потерянный лид — не причина отказа: см. ниже |
 | `PaneOverlayError.paneNotVisible` | `pane` не текущая показанная панель (в т.ч. `"scratch"`) |
 | `"invalid page id"` | `page` не UUID |
 | `"a localhost name needs a forward"` | `url` с хостом `*.localhost` (такое должно приходить как `forwarded`) |
@@ -297,6 +297,10 @@ URL-страницы — первым `page.state` (`Core/AppStore+PageMove.swif
 | `"no free local port for the page's forward"` | `PhoneForward` не создан |
 | `"the origin cannot be reached for this page"` | нет ssh-соединения для канала |
 | `"pages are not shown on this Mac"` | дефолт клиента без обработчика (`Core/RemotePresentationClient.swift:188`) |
+
+Лид ушёл к другому экрану — страницу телефон не снимает и не отказывается от неё, а держит без ввода: мак сам предлагает её новому
+ведущему, у проверки сначала просит `flush`, и лишь потом шлёт прежнему `page.close` с `channel-lost` (`Core/AppStore+PageMove.swift`,
+`iOS/Terminal/PaneSession.swift` `lostLead`). Снятую молча он считает показанной, и проверка не появляется ни на одном экране.
 
 Во время ухода с панели iPhone на `page.request` **молчит** (возвращает `nil` без показа): страницу заберёт обработка
 ухода владельца на маке (`iOS/Terminal/PaneSession.swift:393-396`).
@@ -553,8 +557,8 @@ iPhone закрывает канал (`iOS/Pages/PageLink.swift:58-61`). Все 
 
 ### 4.5 Проверка документа или diff (#1468, `page.review`)
 
-Есть только в master (4e59afc0), в релизе 0.49.1 нет. agdroid вид `page.review` пока не объявляет. Снято 27.12 с agterm-server
-из master, 28.12 повторено на e6ea7ba8. Источник страницы `{"review":{"id","title","format"}}`, `format` — `{"markdown":{}}`, `{"diff":{}}`, `{"html":{}}` или
+С agterm 0.50.0; более старый мак вид `page.review` из hello отбрасывает. Снято 27.12 с agterm-server
+из master, 28.12 повторено на e6ea7ba8 (в 0.50.0 тот же код). Источник страницы `{"review":{"id","title","format"}}`, `format` — `{"markdown":{}}`, `{"diff":{}}`, `{"html":{}}` или
 `{"text":{"path"}}`.
 
 - `resource` с путями `state` (JSON `ReviewState`), `text` (документ или патч со строками вокруг правок), `whole` (патч с

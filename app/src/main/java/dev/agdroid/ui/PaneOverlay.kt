@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -57,9 +58,10 @@ import kotlinx.coroutines.delay
 /**
  * Страницы панели поверх терминала (04 §3.5): последняя сверху, у каждой полоска «× · терминал · ← → ⟳».
  * Скрытая страница живёт дальше (WebView не пересоздаётся), а поверх терминала остаётся кнопка «показать».
+ * [interactive] — панель ведёт телефон: иначе страницы видны, но ввода не берут, и мак скоро их переложит (iOS `pageInput`).
  */
 @Composable
-fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars() }) {
+fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars() }, interactive: Boolean = true) {
     val shown by pages.shown.collectAsState()
     val controls = remember { mutableMapOf<String, PageControl>() }
 
@@ -95,7 +97,11 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
 
     // видимая страница сменилась или все скрыты: панели снова на месте
     val visible = shown.filter { !it.state.hidden }.map { it.page.page }
-    LaunchedEffect(visible) { bars.hidden = false }
+    // раскрытая страница закрыла бы «Забрать»
+    LaunchedEffect(visible, interactive) { bars.hidden = false }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(interactive) { if (!interactive && visible.isNotEmpty()) { keyboard?.hide(); focus.clearFocus(force = true) } }
     shown.forEach { s ->
         key(s.page.page) {
             val isHidden = s.state.hidden
@@ -108,12 +114,13 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
             }.testTag("pane-page")) {
                 if (!bars.hidden) {
                     PageBar(s, ctl,
-                        onClose = {
+                        onClose = close@{
+                            if (!interactive) return@close
                             val review = reviews[s.page.page]
                             // проверку крестик отменяет, как на iPhone: переспросит, если есть что терять
                             if (review?.cancel() != true) { pages.closeByUser(s.page.page); controls.remove(s.page.page); texts.remove(s.page.page) }
                         },
-                        onHide = { pages.hideAll() })
+                        onHide = { if (interactive) pages.hideAll() })
                 }
                 val fw = s.forward
                 val onLoad = { l: WebLoad, raw: String? ->
@@ -143,7 +150,7 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
                     PageWeb(shownPage, { path -> pages.fetch(s.page.page, path) }, Modifier.weight(1f), showNavigation = false, control = ctl, onLoad = onLoad,
                         failure = if (s.forwardRefused) stringResource(R.string.page_forward_refused) else null,
                         bridge = { request -> pages.bridge(s.page.page, request) },
-                        stillOpen = { pages.shown.value.any { it.page.page == s.page.page } }, onBars = { bars.hidden = it }, takesBack = !isHidden)
+                        stillOpen = { pages.shown.value.any { it.page.page == s.page.page } }, onBars = { bars.hidden = it && interactive }, takesBack = !isHidden && interactive)
                 }
             }
         }
@@ -152,7 +159,7 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
     val top = shown.lastOrNull()?.takeIf { shown.all { s -> s.state.hidden } }
     if (top != null) {
         var pick by remember { mutableStateOf(false) }
-        fun show(s: PanePages.Shown) { pages.report(s.page.page) { it.copy(hidden = false) } }
+        fun show(s: PanePages.Shown) { if (interactive) pages.report(s.page.page) { it.copy(hidden = false) } }
         Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
         Surface(Modifier.testTag("page-show").clickable { if (shown.size > 1) pick = true else show(top) },
             shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
@@ -172,6 +179,9 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
             }
         }
         }
+    }
+    if (!interactive && visible.isNotEmpty()) {
+        Box(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } })
     }
 }
 

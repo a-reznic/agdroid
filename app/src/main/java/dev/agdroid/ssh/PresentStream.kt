@@ -165,7 +165,8 @@ class PresentStream(
             is Frame.AskDismiss -> _ask.value?.let { a ->
                 if (a.id == f.id && a.owner == f.owner && (f.offer == null || f.offer == a.offer)) { _ask.value = null; _sent.value = false }
             }
-            is Frame.PageRequest -> pages.request(f, leading, pane)
+            // без лида страницу тоже берём: отказ закончил бы её на маке, а так он сам перенесёт её к ведущему (iOS `pageRequest`)
+            is Frame.PageRequest -> if (!paused && !closing) pages.request(f, pane)
             is Frame.PageClose -> pages.closeFromOrigin(f.page, f.reason)
             is Frame.Command -> pages.command(f.command)
             is Frame.PendingChunk -> batch.add(f)
@@ -198,7 +199,7 @@ class PresentStream(
         write(Presentation.statusClear(g, reason, pane.takeIf { reason != "select" }))
     }
 
-    /** Телефон стал (или перестал быть) ведущим панели: отчёт маку; потеря лида — отказ от вопроса и снятие страниц. */
+    /** Телефон стал (или перестал быть) ведущим панели: отчёт маку; потеря лида — отказ от вопроса. Страницы остаются без ввода, пока мак их не переложит (iOS `lostLead`): снятую молча он считал бы показанной здесь. */
     fun setLeading(value: Boolean) { wanted = value; lead(value && !paused) }
 
     /** Лид вернулся без смены роли (iOS `PaneSession.title`, `.regained`): прежний отзываем вместе с вопросом, страницы остаются. */
@@ -216,6 +217,7 @@ class PresentStream(
         if (paused || closing) return
         synchronized(front) { paused = true }
         lead(false)
+        pages.takeDown()
         // после отзыва лида: он уже в очереди
         runCatching { writer.execute { runCatching { channel?.close() }; pages.rest() } }
     }
@@ -232,7 +234,6 @@ class PresentStream(
         if (!value) {
             report() // сначала отзыв, потом отказ: иначе мак отдал бы вопрос обратно нам же
             dropAsk(refuse = true)
-            pages.takeDown()
         } else {
             report()
             if (_link.value == Link.LIVE) pages.reopenLink()
@@ -379,12 +380,11 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
         ok
     }
 
-    fun request(f: Frame.PageRequest, leading: Boolean, pane: String) {
+    fun request(f: Frame.PageRequest, pane: String) {
         fun reject(reason: String) = send(Presentation.pageRejected(gen, f.pageId, f.offer, reason))
         val page = f.page
         val slot = f.pane ?: "session"
         when {
-            !leading -> return reject("the phone left this pane")
             f.pane != null && !f.pane.equals(pane, true) -> return reject("the pane is not shown on the phone")
             !PresentStream.isUuid(f.pageId) -> return reject("invalid page id")
             page == null -> return reject("malformed page")
