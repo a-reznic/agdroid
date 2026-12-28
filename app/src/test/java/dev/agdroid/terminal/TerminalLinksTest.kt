@@ -5,6 +5,7 @@ import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalLinks
 import com.termux.view.TerminalWords
+import com.termux.view.textselection.TextSelectionCursorController
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -62,6 +63,7 @@ class TerminalLinksTest {
     @Test fun linksInAListWithoutSpacesOpenEachOnItsOwn() {
         // read as one, the second link's Open went to an address on the first site
         assertEquals(listOf("https://a.io/x", "https://b.io/y"), TerminalLinks.inText("https://a.io/x,https://b.io/y"))
+        assertEquals(listOf("https://a.io/x", "https://b.io/y"), TerminalLinks.inText("['https://a.io/x','https://b.io/y']"))
     }
 
     @Test fun aLinkShortenedWithAnEllipsisOrAnImpossiblePortIsNoLink() {
@@ -99,6 +101,16 @@ class TerminalLinksTest {
         val broken = screen(20, "  https://example.co\r\n  m/a/b/c done\r\n")
         assertEquals("m/a/b/c", broken.press(4, 1))
         assertEquals("https://example.co", broken.press(4, 0))
+    }
+
+    // переносы, которые расставил агент, ломали текст, вставленный в письмо или задачу
+    @Test fun linesOfASelectionJoinIntoParagraphs() {
+        val e = screen(20, "  The first part\r\n  goes  on\r\n\r\n    alone\r\n")
+        assertEquals("The first part goes  on\n\nalone", TextSelectionCursorController.paragraphs(e.getSelectedText(0, 0, 19, 3)))
+        assertEquals("abcdefghijklmnopqrstuvwx ends", TextSelectionCursorController.paragraphs(
+            screen(20, "  abcdefghijklmnopqrstuvwx\r\n  ends").getSelectedText(0, 0, 19, 2)))
+        assertNull(TextSelectionCursorController.paragraphs("  one\n\n  two")) // склеивать нечего — и пункта нет
+        assertEquals("甲 乙\n\nShip it.", TextSelectionCursorController.paragraphs("\u3000甲\n\u3000乙\n\u3000\n  Ship it."))
     }
 
     @Test fun aSelectionOffersTheLinkOnlyWhenItLiesInOne() {

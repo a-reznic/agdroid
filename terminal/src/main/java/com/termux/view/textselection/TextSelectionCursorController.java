@@ -2,6 +2,7 @@
  * Modified by the agdroid authors (2026) from Termux terminal-view v0.118.3 (Apache License 2.0):
  * a selection that lies in one web link offers Open link and Copy link (TerminalLinks.selected), as agterm's iPhone app does;
  * a long press selects a link or a word (TerminalWords) and dragging before the lift adds words, as that app does;
+ * Copy as paragraph when the selection has neighboring lines to join, as in that app;
  * no More item: it opened the Termux app's context menu, which agdroid does not have.
  */
 package com.termux.view.textselection;
@@ -47,6 +48,7 @@ public class TextSelectionCursorController implements CursorController {
     public final int ACTION_MORE = 3;
     public final int ACTION_OPEN_LINK = 4;
     public final int ACTION_COPY_LINK = 5;
+    public final int ACTION_COPY_PARAGRAPH = 6;
 
     public TextSelectionCursorController(TerminalView terminalView) {
         this.terminalView = terminalView;
@@ -105,14 +107,58 @@ public class TextSelectionCursorController implements CursorController {
         }
     }
 
+    /** Adds or removes the items only some selections have; true when the menu changed. */
+    private boolean selectionItems(Menu menu) {
+        boolean paragraph = paragraphItem(menu);
+        return linkItems(menu) || paragraph;
+    }
+
+    private boolean paragraphItem(Menu menu) {
+        boolean joins = mSelY1 < mSelY2 && paragraphs(getSelectedText()) != null;
+        if (joins == (menu.findItem(ACTION_COPY_PARAGRAPH) != null)) return false;
+        if (joins) {
+            menu.add(Menu.NONE, ACTION_COPY_PARAGRAPH, 1, R.string.copy_paragraph)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM | MenuItem.SHOW_AS_ACTION_WITH_TEXT);
+        } else {
+            menu.removeItem(ACTION_COPY_PARAGRAPH);
+        }
+        return true;
+    }
+
+    /**
+     * The selection's text with neighboring lines joined by a space and their indents dropped; a blank line still parts
+     * paragraphs. Null when there is nothing to join (agterm's iPhone app, TerminalSelection.paragraphs).
+     */
+    @Nullable
+    public static String paragraphs(String text) {
+        StringBuilder out = new StringBuilder();
+        boolean open = false, joined = false, first = true;
+        for (String line : text.split("\n", -1)) {
+            int i = 0;
+            // both: isWhitespace leaves out the no-break space, isSpaceChar the tab
+            while (i < line.length() && (Character.isWhitespace(line.charAt(i)) || Character.isSpaceChar(line.charAt(i)))) i++;
+            boolean blank = i == line.length();
+            if (open && !blank) {
+                out.append(' ');
+                joined = true;
+            } else if (!first) {
+                out.append('\n');
+            }
+            out.append(line, i, line.length());
+            open = !blank;
+            first = false;
+        }
+        return joined ? out.toString() : null;
+    }
+
     /** Adds or removes Open link and Copy link to match the selection; true when the menu changed. */
     private boolean linkItems(Menu menu) {
         boolean link = selectedLink() != null;
         if (link == (menu.findItem(ACTION_OPEN_LINK) != null)) return false;
         if (link) {
             int show = MenuItem.SHOW_AS_ACTION_IF_ROOM | MenuItem.SHOW_AS_ACTION_WITH_TEXT;
-            menu.add(Menu.NONE, ACTION_OPEN_LINK, 1, R.string.open_link).setShowAsAction(show);
-            menu.add(Menu.NONE, ACTION_COPY_LINK, 2, R.string.copy_link).setShowAsAction(show);
+            menu.add(Menu.NONE, ACTION_OPEN_LINK, 3, R.string.open_link).setShowAsAction(show);
+            menu.add(Menu.NONE, ACTION_COPY_LINK, 4, R.string.copy_link).setShowAsAction(show);
         } else {
             menu.removeItem(ACTION_OPEN_LINK);
             menu.removeItem(ACTION_COPY_LINK);
@@ -179,8 +225,8 @@ public class TextSelectionCursorController implements CursorController {
 
                 ClipboardManager clipboard = (ClipboardManager) terminalView.getContext().getSystemService(Context.CLIPBOARD_SERVICE);
                 menu.add(Menu.NONE, ACTION_COPY, Menu.NONE, R.string.copy_text).setShowAsAction(show);
-                menu.add(Menu.NONE, ACTION_PASTE, Menu.NONE, R.string.paste_text).setEnabled(clipboard != null && clipboard.hasPrimaryClip()).setShowAsAction(show);
-                linkItems(menu);
+                menu.add(Menu.NONE, ACTION_PASTE, 2, R.string.paste_text).setEnabled(clipboard != null && clipboard.hasPrimaryClip()).setShowAsAction(show);
+                selectionItems(menu);
                 return true;
             }
 
@@ -202,6 +248,13 @@ public class TextSelectionCursorController implements CursorController {
                         terminalView.mTermSession.onCopyTextToClipboard(selectedText);
                         terminalView.stopTextSelectionMode();
                         break;
+                    case ACTION_COPY_PARAGRAPH: {
+                        // read again: output can change the lines behind an open menu
+                        String joined = paragraphs(getSelectedText());
+                        terminalView.stopTextSelectionMode();
+                        if (joined != null) terminalView.mTermSession.onCopyTextToClipboard(joined);
+                        break;
+                    }
                     case ACTION_PASTE:
                         terminalView.stopTextSelectionMode();
                         terminalView.mTermSession.onPasteTextFromClipboard();
@@ -237,8 +290,8 @@ public class TextSelectionCursorController implements CursorController {
 
             @Override
             public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
-                // a moved handle can take the selection into or out of a link
-                return linkItems(menu);
+                // a moved handle can take the selection into or out of a link, or over another line
+                return selectionItems(menu);
             }
 
             @Override
