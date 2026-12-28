@@ -6,6 +6,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-28
+
 ### Added
 
 - Reviews: when an agent asks you to read a document, a diff or an HTML page (`agtermctl review open`), it opens on the phone.
