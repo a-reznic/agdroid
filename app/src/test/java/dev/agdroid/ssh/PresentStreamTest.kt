@@ -242,8 +242,8 @@ class PresentStreamTest {
     // dev-сервер просто не запущен: ключ на маке ни при чём
     @Test fun aDeadDevServerDoesNotTouchTheKey() {
         val s = leading()
-        val free = java.net.ServerSocket(0).use { it.localPort }
-        pageRequest("FT", """{"forwarded":{"_0":"http://localhost:$free/"}}""")
+        // порт не из случайных: отпущенный Linux изредка отдавал самому пробросу, и тот соединялся с собой
+        pageRequest("FT", """{"forwarded":{"_0":"http://localhost:1/"}}""")
         mac.awaitPresent { it.contains("page.state") }
         java.net.Socket("127.0.0.1", s.pages.shown.value.single().forward!!.port).use { it.soTimeout = 5000; assertEquals(-1, it.getInputStream().read()) }
         assertEquals(0, mac.upgrades.size)
