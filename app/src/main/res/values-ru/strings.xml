@@ -109,6 +109,12 @@
     <string name="window_unavailable">окно недоступно</string>
     <string name="window_unreadable">Мак прислал сессии окна в виде, который телефон не может прочитать</string>
     <string name="mac_bad_frame">хост прислал непонятный кадр</string>
+    <string name="net_unknown_host">адрес не найден</string>
+    <string name="net_refused">в соединении отказано</string>
+    <string name="net_timeout">время ожидания вышло</string>
+    <string name="net_no_route">нет пути до хоста: проверьте сеть или VPN</string>
+    <string name="net_lost">соединение оборвалось</string>
+    <string name="agtermctl_missing">на хосте не найден agtermctl</string>
     <string name="mac_closed_stream">хост закрыл поток сессий</string>
     <string name="agterm_no_answer">agterm на хосте не ответил</string>
     <string name="agterm_update">Обновите agterm на маке, чтобы видеть сессии</string>
@@ -348,7 +354,7 @@
     <string name="action_unanswered_snooze">%1$s не ответил. Snooze мог измениться: проверьте список.</string>
     <string name="action_unanswered_unsnooze">%1$s не ответил. «%2$s», возможно, ещё спит: проверьте список.</string>
     <string name="host_unreachable">недоступен</string>
-    <string name="host_unreachable_seen">недоступен · был на связи %1$s</string>
+    <string name="host_seen">был на связи %1$s</string>
     <string name="host_incomplete">неполный</string>
     <plurals name="host_windows">
         <item quantity="one">%1$d окно</item>

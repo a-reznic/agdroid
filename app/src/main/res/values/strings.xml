@@ -110,6 +110,12 @@
     <string name="window_unavailable">window unavailable</string>
     <string name="window_unreadable">The Mac sent this window\'s sessions in a form the phone cannot read</string>
     <string name="mac_bad_frame">the host sent a frame the phone cannot read</string>
+    <string name="net_unknown_host">could not find this address</string>
+    <string name="net_refused">connection refused</string>
+    <string name="net_timeout">timed out</string>
+    <string name="net_no_route">no route to the host: check the network or VPN</string>
+    <string name="net_lost">the connection was lost</string>
+    <string name="agtermctl_missing">agtermctl was not found on the host</string>
     <string name="mac_closed_stream">the host closed the session stream</string>
     <string name="agterm_no_answer">agterm on the host did not answer</string>
     <string name="agterm_update">Update agterm on the Mac to see sessions</string>
@@ -349,7 +355,7 @@
     <string name="action_unanswered_snooze">%1$s did not answer. The snooze may have changed: check the list.</string>
     <string name="action_unanswered_unsnooze">%1$s did not answer. %2$s may still be snoozed: check the list.</string>
     <string name="host_unreachable">not reachable</string>
-    <string name="host_unreachable_seen">not reachable · last seen %1$s</string>
+    <string name="host_seen">last seen %1$s</string>
     <string name="host_incomplete">incomplete</string>
     <plurals name="host_windows">
         <item quantity="one">%1$d window</item>

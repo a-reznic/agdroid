@@ -437,8 +437,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             else android.text.format.DateUtils.getRelativeTimeSpanString(it, now, android.text.format.DateUtils.MINUTE_IN_MILLIS,
                                 android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString()
                         }
-                        Text(ago?.let { stringResource(R.string.host_unreachable_seen, it) } ?: stringResource(R.string.host_unreachable),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(stringResource(R.string.host_unreachable), s.reason.get(this@MainActivity).trimEnd('.'),
+                            ago?.let { stringResource(R.string.host_seen, it) }).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     is CatalogStream.Status.Refused -> Text(if (s.keyChanged != null) stringResource(R.string.key_changed_row) else s.reason.get(this@MainActivity),
                         color = if (s.keyChanged != null) MaterialTheme.colorScheme.error else StatusColors.blocked, maxLines = 2, overflow = TextOverflow.Ellipsis)

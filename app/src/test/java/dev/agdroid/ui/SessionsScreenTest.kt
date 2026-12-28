@@ -5,6 +5,7 @@ import dev.agdroid.core.UiText
 import dev.agdroid.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -186,6 +187,17 @@ class SessionsScreenTest {
         rule.onNodeWithText("Нет связи: timeout. Сессии на хосте работают, повторю сам.").assertExists()
         rule.onNodeWithText("Повторить").performClick()
         assertEquals(1, retries[0])
+    }
+
+    // список держит на месте верхнюю строку, и баннер, вставленный перед ней, оставался выше экрана
+    @Test fun aLostConnectionIsExplainedOverAnOpenList() {
+        val live = CatalogStream.State(CatalogStream.Status.Live, listOf(SessionRow.Header("Релизы")) +
+            List(40) { SessionRow.Item(done.copy(id = "S-$it"), "Релизы", "W", 0) }, fresh = true)
+        var state by androidx.compose.runtime.mutableStateOf(live)
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { SessionsScreen("mac", state, onOpen = {}, onRetry = {}, onForget = {}) } }
+        rule.waitForIdle()
+        state = live.copy(status = CatalogStream.Status.Retrying(UiText.raw("timeout")), fresh = false)
+        rule.onNodeWithTag("status").assertIsDisplayed()
     }
 
     @Test fun refusedShowsReason() {

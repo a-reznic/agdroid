@@ -392,22 +392,20 @@ fun SessionsScreen(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus).testTag("search"))
             }
+            // над списком по той же причине: вставленный первым элементом баннер оставался выше экрана
+            statusBanner(state)?.let { (t, retry) ->
+                Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.readable().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Outlined.Sync, null)
+                        Text(t.get(LocalContext.current), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).testTag("status"))
+                        if (retry) OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+                    }
+                }
+            }
             // место под кнопку «Новая сессия»: она не закрывает последнюю строку
             LazyColumn(Modifier.fillMaxSize().readable().testTag("sessions"),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (onNewSession != null) 88.dp else 0.dp)) {
-                statusBanner(state)?.let { (t, retry) ->
-                    item {
-                        val text = t.get(LocalContext.current)
-                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Outlined.Sync, null)
-                                Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).testTag("status"))
-                                if (retry) OutlinedButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
-                            }
-                        }
-                    }
-                }
                 // сессии этих окон не показаны: без причины их сочли бы закрытыми (iOS SessionsView `sessions-refusal`)
                 items(state.refused, key = { "refused:${it.first.id}" }) { (window, reason) ->
                     val text = reason.get(LocalContext.current)

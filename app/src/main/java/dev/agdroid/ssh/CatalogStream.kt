@@ -210,6 +210,7 @@ class CatalogStream(
                 val err = (obj["error"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
                 return VersionProbe.Retry(err?.let(UiText::raw) ?: UiText.of(R.string.agterm_no_answer))
             }
+            if (status == 127) return VersionProbe.Retry(UiText.of(R.string.agtermctl_missing))
             if (status != 0 || ok != true) return VersionProbe.Retry(UiText.of(R.string.agterm_no_answer))
             val result = obj["result"] as? JsonObject ?: return VersionProbe.Retry(UiText.of(R.string.agterm_no_answer))
             val server = result["versions"] as? JsonObject
