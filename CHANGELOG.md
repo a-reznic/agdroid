@@ -6,6 +6,14 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+### Fixed
+
+- While a session reconnects, its text stays bright and you can scroll, select and copy it; the new text replaces it only once it has
+  arrived. The reconnecting note takes the place of the upper row of keys, so the terminal no longer changes its size on
+  every drop and the agent does not print the conversation again because of it.
+- After you leave a full-screen program such as vim or less that was open when the session connected, the text from before it is
+  there again instead of an empty terminal.
+
 ## [0.15.2] - 2026-12-28
 
 ### Added

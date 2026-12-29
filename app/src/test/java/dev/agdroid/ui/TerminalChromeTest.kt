@@ -80,6 +80,28 @@ class TerminalChromeTest {
         assertEquals(1, heights.size)
     }
 
+    // карточка над терминалом сжимала его при каждом обрыве: панель на маке меняла размер, и агент печатал всё заново
+    @Test fun reconnectingLeavesTheTerminalItsSizeAndTheDraftInReach() {
+        var phase by mutableStateOf<PaneController.Phase>(PaneController.Phase.Live)
+        val heights = mutableSetOf<Int>()
+        rule.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                TerminalChrome("agdroid-test", phase, false, onTakeBack = {}, onKey = { keys += it }, onCtrl = {}) {
+                    Box(it.onSizeChanged { size -> heights += size.height })
+                }
+            }
+        }
+        rule.waitForIdle()
+        phase = PaneController.Phase.Reconnecting(UiText.of(R.string.link_dropped))
+        rule.waitForIdle()
+        assertEquals(1, heights.size)
+        rule.onNodeWithTag("phase").assertExists()
+        rule.onNodeWithContentDescription("Enter").performClick()
+        assertEquals(emptyList<TerminalKey>(), keys)
+        rule.onNodeWithContentDescription("Текст").performClick()
+        rule.onNodeWithTag("compose-field").performTextInput("допишу без связи")
+    }
+
     @Test fun takenBackOffersTakeBack() {
         show(PaneController.Phase.TakenBack)
         rule.onNodeWithText("Сессию ведёт хост: смотрите, печатать нельзя").assertExists()

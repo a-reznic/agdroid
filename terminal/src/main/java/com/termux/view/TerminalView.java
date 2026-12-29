@@ -13,6 +13,8 @@
  * toward the pane beside it and switches on lift (PaneSwipe);
  * dragging on after a long press adds words to the selection;
  * holdPicture keeps what is drawn, or nothing, on screen while the emulator goes on taking output, until showLive;
+ * a session that shows another emulator (a new attach) ends the touch, glide and selection on the old one;
+ * while the program does not get touches (TerminalViewClient.programTakesTouches) a finger scrolls history under mouse tracking;
  * a touch that stops a glide is no tap; the middle mouse button pastes through the session's client;
  * live output keeps scrolled-back history pinned on the same rows instead of snapping to the bottom, and typing returns to the bottom (scrollToBottom).
  */
@@ -354,6 +356,7 @@ public final class TerminalView extends View {
         mEmulator = null;
         mCombiningAccent = 0;
         session.setGridListener(this::setFixedGrid);
+        session.setEmulatorListener(this::replaceEmulator);
 
         updateSize();
 
@@ -361,6 +364,25 @@ public final class TerminalView extends View {
         setVerticalScrollBarEnabled(true);
 
         return true;
+    }
+
+    /** The rest of a touch that began on an emulator no longer shown acts on nothing. */
+    private boolean mTouchOver;
+    private boolean mTouching;
+
+    private void replaceEmulator() {
+        if (mEmulator == null) return;
+        stopTextSelectionMode();
+        if (mTouching) {
+            MotionEvent cancel = MotionEvent.obtain(0, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, 0, 0, 0);
+            onTouchEvent(cancel);
+            cancel.recycle();
+            mTouchOver = true;
+        }
+        mEmulator = mTermSession.getEmulator();
+        if (mTerminalCursorBlinkerRunnable != null) mTerminalCursorBlinkerRunnable.setEmulator(mEmulator);
+        scrollToBottom();
+        invalidate();
     }
 
     /** How far the space bar can move the cursor either way before the keyboard believes the text ends. */
@@ -740,7 +762,7 @@ public final class TerminalView extends View {
 
     /** A finger moves the history itself: no program takes the scroll as mouse wheel or arrow keys. */
     boolean scrollsHistory() {
-        return !mEmulator.isMouseTrackingActive() && !mEmulator.isAlternateBufferActive();
+        return !mEmulator.isAlternateBufferActive() && !(mEmulator.isMouseTrackingActive() && mClient.programTakesTouches());
     }
 
     /** Pixel position of the screen's top in the history: 0 at the bottom, negative into it. */
@@ -844,7 +866,10 @@ public final class TerminalView extends View {
     @TargetApi(23)
     public boolean onTouchEvent(MotionEvent event) {
         if (mEmulator == null) return true;
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) userAction();
+        final int phase = event.getActionMasked();
+        if (phase == MotionEvent.ACTION_DOWN) { userAction(); mTouchOver = false; }
+        mTouching = phase != MotionEvent.ACTION_UP && phase != MotionEvent.ACTION_CANCEL;
+        if (mTouchOver) return true;
         if (isFixedGrid() && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
             final int masked = event.getActionMasked();
             if (masked == MotionEvent.ACTION_DOWN) mTwoFingers = false;

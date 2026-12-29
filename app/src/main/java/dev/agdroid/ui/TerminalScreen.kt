@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.LaunchedEffect
 import com.termux.terminal.TerminalColors
@@ -225,7 +226,9 @@ fun TerminalChrome(
         Column(Modifier.padding(inner).consumeWindowInsets(inner).imePadding().fillMaxSize()) {
             Waiting(compose.open) { header() } // переключатель половин разделённой сессии
             val label = phaseLabel(phase)?.get(LocalContext.current)
-            if (label != null && phase != PaneController.Phase.Opening) {
+            val reconnecting = phase as? PaneController.Phase.Reconnecting
+            // переподключение — плашкой на клавишах: карточка здесь сжала бы терминал, а с ним панель на маке
+            if (label != null && phase != PaneController.Phase.Opening && reconnecting == null) {
                 Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                     // iOS PaneView `sizeUnread`: два действия под текстом, главное справа
@@ -241,10 +244,6 @@ fun TerminalChrome(
                         if (phase == PaneController.Phase.TakenBack || phase is PaneController.Phase.Failed) {
                             Button(onClick = onTakeBack) { Text(stringResource(R.string.take_back)) }
                         }
-                        // отпечаток не подтвердили: сами больше не спросим
-                        if (phase is PaneController.Phase.Reconnecting && phase.reason.id == R.string.presence_needed) {
-                            Button(onClick = onUnlock, Modifier.testTag("unlock-retry")) { Text(stringResource(R.string.retry)) }
-                        }
                         // закончившаяся панель не вернётся, и «Текст» к ней уже не отправить: черновик — только скопировать (iOS PaneView `draftCopy`)
                         if (phase is PaneController.Phase.Gone && compose.text.isNotEmpty()) {
                             val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
@@ -258,7 +257,8 @@ fun TerminalChrome(
                 }
             }
             // пока ведёт мак — терминал притушен: смотреть можно, печатать нельзя
-            val dim = !live
+            // без связи — нет: историю читают и тогда (iOS #1476)
+            val dim = !live && reconnecting == null
             var keyBarHeight by remember { mutableStateOf(0) }
             var panelHeight by remember { mutableStateOf(0) }
             Box(Modifier.weight(1f).fillMaxWidth().onPlaced { area = it }.clipToBounds().background(terminalBackground())) {
@@ -277,11 +277,17 @@ fun TerminalChrome(
                     // спрятана, а не убрана: без неё терминал вырос бы, и панель на маке поменяла бы размер
                     // под страницей клавиши видны, но не нажимаются: печатали бы в скрытый терминал
                     val off = compose.open || covered
+                    Box {
                     Box(Modifier.onSizeChanged { keyBarHeight = it.height }.alpha(if (compose.open) 0f else if (covered) 0.38f else 1f)
                         .then(if (off) Modifier.clearAndSetSemantics {} else Modifier)) {
-                        if (off) KeyBar(ctrl, {}, {}, onPaste = {}, onCompose = {}, onKeyboard = {})
+                        if (off) KeyBar(ctrl, {}, {}, onPaste = {}, onCompose = {}, onKeyboard = {}, paused = reconnecting != null)
                         else KeyBar(ctrl, onKey, onCtrl, onPaste = onPaste, onCompose = { compose.open = true }, onKeyboard = onKeyboard,
-                            draftWaiting = compose.text.isNotEmpty())
+                            draftWaiting = compose.text.isNotEmpty(), paused = reconnecting != null)
+                    }
+                    if (reconnecting != null && !compose.open) ReconnectingBar(label.orEmpty(),
+                        with(androidx.compose.ui.platform.LocalDensity.current) { (keyBarHeight / 2).toDp() },
+                        // отпечаток не подтвердили: сами больше не спросим
+                        onRetry = onUnlock.takeIf { reconnecting.reason.id == R.string.presence_needed })
                     }
                 }
                 // поверх терминала, а не над ним: исчезнув, полоса сменила бы размер панели, и программа печатала бы всё заново
@@ -483,14 +489,14 @@ object ComposePrefs {
  */
 @Composable
 private fun KeyBar(ctrl: Boolean, onKey: (TerminalKey) -> Unit, onCtrl: () -> Unit, onPaste: () -> Unit, onCompose: () -> Unit, onKeyboard: () -> Unit,
-                   draftWaiting: Boolean = false) {
+                   draftWaiting: Boolean = false, /** Связи нет: печатать некуда, верхний ряд — под [ReconnectingBar]. */ paused: Boolean = false) {
     // сетка 7 колонок: стрелки перевёрнутой «Т», как на клавиатуре ноутбука — ↑ ровно над ↓, ← и → по бокам от ↓
     BoxWithConstraints(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(6.dp).testTag("keybar")) {
         val gap = 6.dp
         val cell = (maxWidth - gap * 6) / 7
         val one = Modifier.width(cell)
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            Row(if (paused) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
                 KeyCap("Esc", one) { onKey(TerminalKey.ESC) }
                 KeyCap("Tab", one) { onKey(TerminalKey.TAB) }
                 KeyCap("⇧Tab", one) { onKey(TerminalKey.SHIFT_TAB) }
@@ -505,12 +511,25 @@ private fun KeyBar(ctrl: Boolean, onKey: (TerminalKey) -> Unit, onCtrl: () -> Un
                 KeyCap(null, one, icon = Icons.Outlined.EditNote, description = stringResource(R.string.key_compose), onClick = onCompose,
                     state = if (draftWaiting) stringResource(R.string.draft_waiting) else null, dot = draftWaiting)
                 // Enter на две колонки вместе с промежутком: следующие клавиши остаются в сетке
-                KeyCap(null, Modifier.width(cell * 2 + gap), icon = Icons.AutoMirrored.Outlined.KeyboardReturn, description = stringResource(R.string.key_enter)) { onKey(TerminalKey.ENTER) }
-                KeyCap(null, one, icon = Icons.AutoMirrored.Outlined.ArrowBack, description = stringResource(R.string.key_left), repeat = true) { onKey(TerminalKey.LEFT) }
-                KeyCap(null, one, icon = Icons.Outlined.ArrowDownward, description = stringResource(R.string.key_down), repeat = true) { onKey(TerminalKey.DOWN) }
-                KeyCap(null, one, icon = Icons.AutoMirrored.Outlined.ArrowForward, description = stringResource(R.string.key_right), repeat = true) { onKey(TerminalKey.RIGHT) }
+                KeyCap(null, Modifier.width(cell * 2 + gap), icon = Icons.AutoMirrored.Outlined.KeyboardReturn, description = stringResource(R.string.key_enter), enabled = !paused) { onKey(TerminalKey.ENTER) }
+                KeyCap(null, one, icon = Icons.AutoMirrored.Outlined.ArrowBack, description = stringResource(R.string.key_left), repeat = true, enabled = !paused) { onKey(TerminalKey.LEFT) }
+                KeyCap(null, one, icon = Icons.Outlined.ArrowDownward, description = stringResource(R.string.key_down), repeat = true, enabled = !paused) { onKey(TerminalKey.DOWN) }
+                KeyCap(null, one, icon = Icons.AutoMirrored.Outlined.ArrowForward, description = stringResource(R.string.key_right), repeat = true, enabled = !paused) { onKey(TerminalKey.RIGHT) }
             }
         }
+    }
+}
+
+/** Вместо верхнего ряда клавиш, пока связи нет: терминал не меняет размер, а «Текст» под ней доступен (iOS `ReconnectingBanner`). */
+@Composable
+private fun ReconnectingBar(text: String, height: androidx.compose.ui.unit.Dp, onRetry: (() -> Unit)?) = Surface(
+    Modifier.fillMaxWidth().height(height).padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 3.dp),
+    color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp),
+) {
+    Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 8.dp).testTag("phase"))
+        if (onRetry != null) TextButton(onClick = onRetry, Modifier.testTag("unlock-retry")) { Text(stringResource(R.string.retry)) }
     }
 }
 
@@ -525,11 +544,12 @@ private fun KeyCap(
     repeat: Boolean = false,
     state: String? = null,
     dot: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
-    val press = if (repeat) Modifier.pointerInput(Unit) {
+    val press = if (!enabled) Modifier.alpha(0.38f) else if (repeat) Modifier.pointerInput(Unit) {
         detectTapGestures(onPress = {
             val job = scope.launch { onClick(); delay(400); while (true) { onClick(); delay(70) } }
             tryAwaitRelease()
@@ -539,7 +559,8 @@ private fun KeyCap(
     Surface(
         modifier = modifier.height(44.dp).clip(RoundedCornerShape(10.dp)).then(press)
             .semantics { role = Role.Button; if (description != null) contentDescription = description; this.selected = selected
-                if (state != null) stateDescription = state },
+                if (state != null) stateDescription = state
+                if (!enabled) disabled() },
         color = if (selected) colors.primary else colors.secondaryContainer,
         contentColor = if (selected) colors.onPrimary else colors.onSecondaryContainer,
         shape = RoundedCornerShape(10.dp),
@@ -581,12 +602,17 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
     val phase by controller.state.collectAsState()
     var ctrl by remember { mutableStateOf(false) }
     val holder = remember { arrayOfNulls<TerminalView>(1) }
-    val hold = remember(controller) { ReplayHold { holder[0] } }
+    val hold = remember(controller) { ReplayHold(repair = controller::repair) { holder[0] } }
     var pasteRefused by remember { mutableStateOf(false) }
     if (pasteRefused) PasteRefusedDialog { pasteRefused = false }
     val session = remember(controller) {
         TerminalSession(controller, 5000, SessionClient(context, hold::output, { stream?.look?.value?.cursorStyle }, { pasteRefused = true }) { holder[0] }).also { s ->
-            s.setRoleListener { controller.onRoleReport(it) }
+            // не только по фазе: в фоне экран её не слушает и мог бы пропустить обрыв целиком
+            s.setAttachListener { hold.opened() }
+            s.setRoleListener {
+                controller.onRoleReport(it)
+                if (controller.state.value.let { p -> p == PaneController.Phase.Live || p == PaneController.Phase.TakenBack }) hold.attached()
+            }
         }
     }
     DisposableEffect(controller) {
@@ -608,9 +634,10 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
     }
     LaunchedEffect(hold, phase) {
         when (phase) {
-            PaneController.Phase.Opening, is PaneController.Phase.Reconnecting -> hold.opened()
+            PaneController.Phase.Opening -> hold.opened()
+            is PaneController.Phase.Reconnecting -> hold.dropped()
             PaneController.Phase.Live, PaneController.Phase.TakenBack -> hold.attached()
-            else -> hold.release() // последние слова панели видны
+            else -> hold.closed()
         }
     }
     // масштаб пальцами меняет сетку, а значит размер панели на маке: только пока телефон ведёт панель и вопроса нет (как iOS)
@@ -652,8 +679,7 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
         com.termux.view.TerminalRenderer.sReadable = look == null
         TerminalColors.COLOR_SCHEME.updateWith(terminalColors(mode, look))
         TerminalLook.background = look?.background?.let(::hostColor)
-        session.emulator?.mColors?.applyDefaults()
-        session.emulator?.applyDefaultCursorStyle()
+        session.applyDefaults()
         holder[0]?.onScreenUpdated()
     }
     DisposableEffect(Unit) { onDispose { TerminalLook.background = null } }
@@ -756,7 +782,7 @@ fun TerminalScreen(title: String, controller: PaneController, subtitle: String? 
                     setSmoothScroll(ComposePrefs.smoothScroll(ctx))
                     // Nerd Font: значки приглашений (git, папки) вместо квадратов
                     setTypeface(Typeface.createFromAsset(ctx.assets, "fonts/JetBrainsMonoNerdFontMono-Regular.ttf"))
-                    setTerminalViewClient(ViewClient(this, covered = { covering.value }, readCtrl = { ctrl.also { if (it) ctrl = false } }, zoomable = { zoomable.value }, onImage = { viewed = it }, onLink = { asked = it }, openOriginal = { original.value }))
+                    setTerminalViewClient(ViewClient(this, covered = { covering.value }, typable = { controller.typable }, readCtrl = { ctrl.also { if (it) ctrl = false } }, zoomable = { zoomable.value }, onImage = { viewed = it }, onLink = { asked = it }, openOriginal = { original.value }))
                     isFocusable = true
                     isFocusableInTouchMode = true
                     // мак ведёт — размер телефона ему не уходит, и повтора не будет
@@ -859,6 +885,7 @@ internal class ViewClient(private val view: TerminalView, private val readCtrl: 
                          private val onImage: (android.graphics.Bitmap) -> Unit,
                          private val onLink: (String) -> Unit,
                          private val covered: () -> Boolean = { false },
+                         private val typable: () -> Boolean = { true },
                          private val openOriginal: () -> ((String, (Boolean) -> Unit) -> Unit)? = { null }) : TerminalViewClient {
     private var sp = storedFontSize(view.context)
     /** Накопленный масштаб жеста: шаг — целый пункт, как в iOS. */
@@ -897,6 +924,7 @@ internal class ViewClient(private val view: TerminalView, private val readCtrl: 
     override fun shouldEnforceCharBasedInput() = true
     override fun keyboardWords() = true
     override fun acceptsInput() = !covered()
+    override fun programTakesTouches() = typable()
     override fun shouldUseCtrlSpaceWorkaround() = false
     override fun isTerminalViewSelected() = true
     override fun copyModeChanged(copyMode: Boolean) {}

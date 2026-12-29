@@ -4,7 +4,7 @@
  * OSC 104 with a color index that is no number or past the palette is ignored instead of throwing, and a bare one leaves
  * the colors of OSC 10/11/12; a cursor style chosen by a program outlives a new theme (applyDefaultCursorStyle), and
  * DECSCUSR 0 is the style of the theme; paste() refuses text with line breaks without bracketed paste and writes it at once;
- * isHistoryErased tells the view that the rows it was scrolled to are gone; isBracketedPaste is public.
+ * isBlank tells whether anything was drawn yet; isHistoryErased tells the view that the rows it was scrolled to are gone; isBracketedPaste is public.
  */
 package com.termux.terminal;
 
@@ -361,6 +361,11 @@ public final class TerminalEmulator {
 
     public TerminalBuffer getScreen() {
         return mScreen;
+    }
+
+    /** Nothing to read: no history and no character on the screen. */
+    public boolean isBlank() {
+        return mScreen.getActiveTranscriptRows() == 0 && mScreen.getSelectedText(0, 0, mColumns, mRows).trim().isEmpty();
     }
 
     public boolean isAlternateBufferActive() {

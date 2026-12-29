@@ -136,6 +136,18 @@ class PaneIntegrationTest {
         assertEquals(null, mac.attachInput.poll(500, TimeUnit.MILLISECONDS)) // перерисовка здесь через 100 мс
     }
 
+    // история после vim: новый attach не отнимает панель, если её тем временем взял мак
+    @Test fun repairAttachesAgainWithoutAClaim() {
+        val (c, _) = open(agent = false)
+        waitFor(what = "Live") { c.state.value == PaneController.Phase.Live }
+        val nonce = Regex("'ZMX_MANAGED=([0-9a-f]+)'").find(mac.attaches[0])!!.groupValues[1]
+        c.repair()
+        waitFor(what = "второй attach") { mac.attaches.size == 2 }
+        assertFalse(mac.attaches[1].contains("ZMX_MANAGED_CLAIM"))
+        assertTrue(mac.attaches[1].contains("'ZMX_MANAGED_RECLAIM=$nonce'"))
+        waitFor(what = "Live снова") { c.typable }
+    }
+
     @Test fun exitMeansGone() {
         val (c, screen) = open(agent = false)
         waitFor(what = "Live") { c.state.value == PaneController.Phase.Live }

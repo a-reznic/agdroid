@@ -28,14 +28,16 @@ import java.time.Duration
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ReplayHoldTest {
     private lateinit var sink: RemotePty.Sink
+    private val sent = StringBuilder()
     private val pty = object : RemotePty {
         override fun start(columns: Int, rows: Int, s: RemotePty.Sink) { sink = s }
-        override fun write(data: ByteArray, offset: Int, count: Int) {}
+        override fun write(data: ByteArray, offset: Int, count: Int) { sent.append(String(data, offset, count)) }
         override fun resize(columns: Int, rows: Int) {}
         override fun close() {}
     }
     private val view = TerminalView(ApplicationProvider.getApplicationContext(), null)
-    private val hold = ReplayHold { view }
+    private var repairs = 0
+    private val hold = ReplayHold(repair = { repairs++ }) { view }
 
     private inline fun <reified T> client(crossinline on: (String) -> Unit = {}) = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(T::class.java)) { _, m, _ ->
         on(m.name)
@@ -63,10 +65,17 @@ class ReplayHoldTest {
         view.setTextSize(20)
         view.setHoldListener(hold)
         val session = TerminalSession(pty, 5000, client<TerminalSessionClient> { if (it == "onTextChanged") { hold.output(); view.onScreenUpdated() } })
+        session.setAttachListener { hold.opened() }
         view.attachSession(session)
         height(800)
-        hold.opened()
+        attach()
     }
+
+    private fun attach() { sink = sink.onAttach(); shadowOf(Looper.getMainLooper()).idle() }
+
+    private fun text() = view.mEmulator.screen.transcriptText
+
+    private fun touch(action: Int, y: Float) = MotionEvent.obtain(0, android.os.SystemClock.uptimeMillis(), action, 100f, y, 0).let { view.dispatchTouchEvent(it); it.recycle() }
 
     private fun live() { open(); hold.attached(); print(conversation(100)); pass(ReplayHold.SETTLE_MS); assertFalse(hold.opening) }
 
@@ -119,6 +128,70 @@ class ReplayHoldTest {
         assertTrue(drawn().sameAs(still))
         MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 10f, 10f, 0).let { view.onTouchEvent(it); it.recycle() }
         assertFalse(drawn().sameAs(still))
+    }
+
+    // agterm #1476: при обрыве историю нельзя было дочитать — новое подключение стирало экран ещё до текста
+    @Test fun aLostConnectionLeavesTheHistoryReadableUntilTheNewTextIsIn() {
+        live()
+        hold.dropped()
+        repeat(2) { // первая попытка обрывается, не назвав роли
+            attach()
+            print("\u001b[2J\u001b[3J\u001b[H")
+            touch(MotionEvent.ACTION_DOWN, 100f)
+            for (y in 150..500 step 50) touch(MotionEvent.ACTION_MOVE, y.toFloat())
+            touch(MotionEvent.ACTION_UP, 500f)
+            pass(3000)
+            assertTrue(view.topRow < 0)
+            assertTrue(text().contains("line 100"))
+        }
+        hold.attached()
+        pass(1000) // роль уже есть, текст ещё в пути
+        assertTrue(text().contains("line 100"))
+        print((1..60).joinToString("\r\n") { "again $it" })
+        pass(ReplayHold.SETTLE_MS)
+        assertFalse(hold.opening)
+        assertFalse(text().contains("line"))
+        assertTrue(text().contains("again 60"))
+        org.junit.Assert.assertEquals(0, view.topRow)
+    }
+
+    // связь замерла сразу после роли: экран уже показали пустым, а текста так и не было
+    @Test fun anAttachThatNeverDrewGivesTheTextBack() {
+        live()
+        hold.dropped(); attach(); hold.attached()
+        pass(ReplayHold.LIMIT_MS)
+        assertFalse(text().contains("line 100"))
+        hold.dropped()
+        assertTrue(text().contains("line 100"))
+    }
+
+    // палец листал старый текст, когда пришёл новый: остаток жеста ушёл бы программе стрелками
+    @Test fun aDragOnTheOldTextDoesNotReachTheNewProgram() {
+        live()
+        hold.dropped(); attach()
+        touch(MotionEvent.ACTION_DOWN, 100f)
+        touch(MotionEvent.ACTION_MOVE, 200f)
+        hold.attached()
+        print("\u001b[?1049h\u001b[2J\u001b[Hless")
+        pass(ReplayHold.SETTLE_MS)
+        assertTrue(text().contains("less"))
+        sent.setLength(0)
+        for (y in 250..600 step 50) touch(MotionEvent.ACTION_MOVE, y.toFloat())
+        touch(MotionEvent.ACTION_UP, 600f)
+        pass(1000)
+        org.junit.Assert.assertEquals("", sent.toString())
+    }
+
+    // снимок альтернативного экрана не несёт истории под ним: после vim терминал остался бы пустым
+    @Test fun leavingAFullScreenProgramThePaneOpenedInAsksForTheHistoryOnce() {
+        live()
+        hold.dropped(); attach(); hold.attached()
+        print("\u001b[?1049h\u001b[2J\u001b[Hvim")
+        pass(ReplayHold.SETTLE_MS)
+        org.junit.Assert.assertEquals(0, repairs)
+        print("\u001b[?1049l")
+        print("$ ")
+        org.junit.Assert.assertEquals(1, repairs)
     }
 
     /** Полноэкранная программа перерисовывается на месте: замершая картинка только задержала бы её. */

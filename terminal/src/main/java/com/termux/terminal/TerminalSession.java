@@ -2,7 +2,8 @@
  * Modified by the agdroid authors (2026) from Termux terminal-emulator v0.118.3 (Apache License 2.0):
  * no local process through JNI; bytes go through RemotePty (an ssh channel with a pty), and zmx role
  * reports (OSC 2 zmx-role;...) go to a RoleListener instead of the title; a grid the pty asks to keep (RemotePty.Sink.onGrid)
- * reaches the view through a GridListener before the bytes that follow it.
+ * reaches the view through a GridListener before the bytes that follow it; every attach after the first
+ * (RemotePty.Sink.onAttach) draws on a new emulator, and the shown one stays until adopt().
  */
 package com.termux.terminal;
 
@@ -22,6 +23,7 @@ public final class TerminalSession extends TerminalOutput {
     private static final int MSG_NEW_INPUT = 1;
     private static final int MSG_PROCESS_EXITED = 4;
     private static final int MSG_GRID = 5;
+    private static final int MSG_ATTACH = 6;
 
     /** Сетка, которую вид держит вместо своего размера; 0, 0 — по виду. */
     public interface GridListener {
@@ -47,7 +49,71 @@ public final class TerminalSession extends TerminalOutput {
 
     TerminalEmulator mEmulator;
 
-    final ByteQueue mProcessToTerminalIOQueue = new ByteQueue(64 * 1024);
+    /** Bytes of the current attach. Main thread only; each attach's sink holds its own queue. */
+    private ByteQueue mQueue = new ByteQueue(64 * 1024);
+
+    /** Told on the main thread. */
+    public interface AttachListener {
+        /** A new attach began: its output goes to {@link #receiving()}. */
+        void onAttach();
+    }
+
+    private AttachListener mAttachListener;
+    private Runnable mEmulatorListener;
+    private boolean mAttached;
+    private int mCellWidth, mCellHeight;
+    /** Takes a new attach's output while mEmulator still shows the last one's; null when they are the same. */
+    private TerminalEmulator mIncoming;
+    /** The text before an attach adopted while still blank: it comes back if that attach drops without any. */
+    private TerminalEmulator mPrevious;
+
+    public void setAttachListener(AttachListener listener) {
+        mAttachListener = listener;
+    }
+
+    /** Called when {@link #getEmulator()} became another one. */
+    public void setEmulatorListener(Runnable listener) {
+        mEmulatorListener = listener;
+    }
+
+    /** The emulator the current attach draws on; not shown until {@link #adopt()}. */
+    public TerminalEmulator receiving() {
+        return mIncoming != null ? mIncoming : mEmulator;
+    }
+
+    /** Shows what the current attach has drawn instead of the text before it. */
+    public void adopt() {
+        if (mIncoming == null) return;
+        mPrevious = !mIncoming.isBlank() ? null : mPrevious != null ? mPrevious : mEmulator;
+        show(mIncoming);
+    }
+
+    /** The attach is gone: an adopted one that never drew anything gives way to the text before it. */
+    public void dropped() {
+        TerminalEmulator previous = mPrevious;
+        mPrevious = null;
+        if (previous == null || !mEmulator.isBlank()) return;
+        TerminalEmulator incoming = mIncoming;
+        show(previous);
+        mIncoming = incoming;
+    }
+
+    private void show(TerminalEmulator emulator) {
+        mEmulator = emulator;
+        mIncoming = null;
+        emulator.clearScrollCounter();
+        if (mEmulatorListener != null) mEmulatorListener.run();
+    }
+
+    /** Colors and cursor of a new theme, for the hidden emulators too. */
+    public void applyDefaults() {
+        for (TerminalEmulator emulator : new TerminalEmulator[]{mEmulator, mIncoming, mPrevious}) {
+            if (emulator == null) continue;
+            emulator.mColors.applyDefaults();
+            emulator.applyDefaultCursorStyle();
+        }
+    }
+
     private final byte[] mUtf8InputBuffer = new byte[5];
 
     TerminalSessionClient mClient;
@@ -76,14 +142,20 @@ public final class TerminalSession extends TerminalOutput {
     public void updateTerminalSessionClient(TerminalSessionClient client) {
         mClient = client;
         if (mEmulator != null) mEmulator.updateTerminalSessionClient(client);
+        if (mIncoming != null) mIncoming.updateTerminalSessionClient(client);
+        if (mPrevious != null) mPrevious.updateTerminalSessionClient(client);
     }
 
     public void updateSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
+        mCellWidth = cellWidthPixels;
+        mCellHeight = cellHeightPixels;
         if (mEmulator == null) {
             initializeEmulator(columns, rows, cellWidthPixels, cellHeightPixels);
         } else {
             mPty.resize(columns, rows);
             mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+            if (mIncoming != null) mIncoming.resize(columns, rows, cellWidthPixels, cellHeightPixels);
+            if (mPrevious != null) mPrevious.resize(columns, rows, cellWidthPixels, cellHeightPixels);
         }
     }
 
@@ -94,24 +166,59 @@ public final class TerminalSession extends TerminalOutput {
 
     public void initializeEmulator(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
         mEmulator = new TerminalEmulator(this, columns, rows, cellWidthPixels, cellHeightPixels, mTranscriptRows, mClient);
-        mPty.start(columns, rows, new RemotePty.Sink() {
-            @Override
-            public void onBytes(byte[] data, int count) {
-                if (!mProcessToTerminalIOQueue.write(data, 0, count)) return;
-                mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
-            }
-
-            @Override
-            public void onGrid(int columns, int rows) {
-                mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_GRID, columns, rows));
-            }
-
-            @Override
-            public void onExit(int code) {
-                mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_PROCESS_EXITED, code));
-            }
-        });
+        mPty.start(columns, rows, new AttachSink(mQueue));
     }
+
+    private final class AttachSink implements RemotePty.Sink {
+        private final ByteQueue mBytes;
+
+        AttachSink(ByteQueue bytes) {
+            mBytes = bytes;
+        }
+
+        @Override
+        public void onBytes(byte[] data, int count) {
+            if (!mBytes.write(data, 0, count)) return;
+            mMainThreadHandler.sendEmptyMessage(MSG_NEW_INPUT);
+        }
+
+        @Override
+        public RemotePty.Sink onAttach() {
+            ByteQueue bytes = new ByteQueue(64 * 1024);
+            mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_ATTACH, bytes));
+            return new AttachSink(bytes);
+        }
+
+        @Override
+        public void onGrid(int columns, int rows) {
+            mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_GRID, columns, rows));
+        }
+
+        @Override
+        public void onExit(int code) {
+            mMainThreadHandler.sendMessage(mMainThreadHandler.obtainMessage(MSG_PROCESS_EXITED, code));
+        }
+    }
+
+    private void attached(ByteQueue bytes) {
+        drain();
+        mQueue.close(); // frees a reader of the old attach blocked on a full queue
+        mQueue = bytes;
+        dropped();
+        if (mAttached) mIncoming = new TerminalEmulator(this, mEmulator.mColumns, mEmulator.mRows, mCellWidth, mCellHeight, mTranscriptRows, mClient);
+        mAttached = true;
+        if (mAttachListener != null) mAttachListener.onAttach();
+    }
+
+    private void drain() {
+        int bytesRead;
+        while ((bytesRead = mQueue.read(mReceiveBuffer, false)) > 0) {
+            receiving().append(mReceiveBuffer, bytesRead);
+        }
+        if (mPrevious != null && mIncoming == null && !mEmulator.isBlank()) mPrevious = null;
+    }
+
+    private final byte[] mReceiveBuffer = new byte[64 * 1024];
 
     @Override
     public void write(byte[] data, int offset, int count) {
@@ -177,7 +284,7 @@ public final class TerminalSession extends TerminalOutput {
     void cleanupResources(int exitStatus) {
         mRunning = false;
         mExitStatus = exitStatus;
-        mProcessToTerminalIOQueue.close();
+        mQueue.close();
     }
 
     @Override
@@ -221,8 +328,6 @@ public final class TerminalSession extends TerminalOutput {
     @SuppressLint("HandlerLeak")
     class MainThreadHandler extends Handler {
 
-        final byte[] mReceiveBuffer = new byte[64 * 1024];
-
         MainThreadHandler() {
             super(Looper.getMainLooper());
         }
@@ -235,10 +340,8 @@ public final class TerminalSession extends TerminalOutput {
                 mGridRows = msg.arg2;
                 if (mGridListener != null) mGridListener.onGrid(mGridColumns, mGridRows);
             }
-            int bytesRead;
-            while ((bytesRead = mProcessToTerminalIOQueue.read(mReceiveBuffer, false)) > 0) {
-                mEmulator.append(mReceiveBuffer, bytesRead);
-            }
+            if (msg.what == MSG_ATTACH) attached((ByteQueue) msg.obj);
+            drain();
             notifyScreenUpdate();
             if (msg.what == MSG_PROCESS_EXITED && mRunning) {
                 cleanupResources((Integer) msg.obj);

@@ -1,5 +1,5 @@
 /*
- * Modified by the agdroid authors (2026) from Termux terminal-view v0.118.3 (Apache License 2.0): onOpenLink, onOpenImage (with the text below the picture and its place among the pictures beside it), keyboardWords, acceptsInput.
+ * Modified by the agdroid authors (2026) from Termux terminal-view v0.118.3 (Apache License 2.0): onOpenLink, onOpenImage (with the text below the picture and its place among the pictures beside it), keyboardWords, acceptsInput, programTakesTouches.
  */
 package com.termux.view;
 
@@ -51,6 +51,9 @@ public interface TerminalViewClient {
 
     /** False while something covers the terminal (added by the agdroid authors, 2026): a keyboard's text of several lines is then dropped. */
     default boolean acceptsInput() { return true; }
+
+    /** False while touches would not reach the program (added by the agdroid authors, 2026): a finger then scrolls the history itself. */
+    default boolean programTakesTouches() { return true; }
 
     boolean shouldBackButtonBeMappedToEscape();
 

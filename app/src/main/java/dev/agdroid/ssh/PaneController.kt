@@ -163,6 +163,20 @@ class PaneController(
         }
     }
 
+    /**
+     * Программа вышла с альтернативного экрана, на котором панель открылась: основного мак тогда не прислал. Новый attach
+     * принесёт его; без захвата, чтобы не отнять панель у мака (iOS `PaneSession.repairIfNeeded`).
+     */
+    fun repair() {
+        if (_state.value != Phase.Live) return
+        val old = session
+        thread(name = "pane-repair") {
+            val reclaim = synchronized(lock) { attachSerial++; attached = false; tracker?.reclaimAfterDrop(false, null) }
+            runCatching { old?.close() }
+            attach(claim = false, reclaim = reclaim, failures = 0)
+        }
+    }
+
     /** «Повторить»: не ждать паузы, с тем же захватом, что шёл. */
     fun retryNow() {
         thread(name = "pane-open") {
@@ -271,7 +285,8 @@ class PaneController(
             // attach даже не открылся: повторяем с теми же параметрами
             return retry(serial, UiText.from(e), claim, reclaim, failures)
         }
-        if (!synchronized(lock) { (serial == attachSerial).also { if (it) session = s } }) { runCatching { s.close() }; return }
+        var out: RemotePty.Sink? = null
+        if (!synchronized(lock) { (serial == attachSerial).also { if (it) { session = s; out = sink?.onAttach() } } }) { runCatching { s.close() }; return }
         // дедлайн открытия: без отчёта о роли за 10 с считаем, что не открылось
         thread(isDaemon = true) {
             Thread.sleep(openDeadlineMs)
@@ -288,7 +303,7 @@ class PaneController(
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
-                sink?.onBytes(buf.copyOf(n), n)
+                out?.onBytes(buf.copyOf(n), n)
                 tail.append(String(buf, maxOf(0, n - 256), minOf(n, 256), Charsets.UTF_8))
                 if (tail.length > 512) tail.delete(0, tail.length - 256)
             }
