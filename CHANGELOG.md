@@ -6,6 +6,8 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+## [0.15.3] - 2026-12-30
+
 ### Fixed
 
 - While a session reconnects, its text stays bright and you can scroll, select and copy it; the new text replaces it only once it has
