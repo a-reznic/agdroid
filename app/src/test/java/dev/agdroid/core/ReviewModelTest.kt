@@ -116,6 +116,37 @@ class ReviewModelTest {
         assertNull(model.draft.replies["A2"])
     }
 
+    // отмеченное при открытом редакторе — уже ответ: отмена набора убирает только набранное
+    @Test fun answersOfAMultipleChoiceAreWhatTheUserLastMarked() {
+        val none = 2; val all = 3
+        fun picks() = model.draft.replies["A1"]?.picks.orEmpty()
+        model.open(Target.Card("A1"))
+        model.typed("because")
+        assertTrue(model.store())
+        assertTrue(model.choose(1, multi))
+        assertEquals(listOf("a", "b"), picks())
+        model.cancelEditor()
+        assertEquals(ReviewReply(listOf("a", "b")), model.draft.replies["A1"])
+        model.choose(0, multi)
+        assertEquals(listOf("b"), picks())
+        model.choose(none, multi)
+        assertEquals(ReviewReply(none = true), model.draft.replies["A1"])
+        model.choose(all, multi)
+        assertEquals(ReviewReply(listOf("a", "b")), model.draft.replies["A1"])
+    }
+
+    // не отправилось: причина видна, и «Отправить» работает снова, а не ждёт ответа вечно
+    @Test fun aSubmitTheOriginRefusedCanBeRepeated() {
+        var tries = 0
+        model.onEnd = { tries++; if (tries == 1) ReviewFailure.Refused("disk is full") else null }
+        model.choose(0, one)
+        assertEquals(ReviewModel.Submitted.SENT, model.submit())
+        assertFalse(model.ending)
+        assertNotNull(model.problem)
+        assertEquals(ReviewModel.Submitted.SENT, model.submit())
+        assertEquals(2, tries)
+    }
+
     @Test fun anUnansweredQuestionHoldsTheSubmitBack() {
         val step = say("""{"do":"submit"}""")
         assertEquals(ReviewPage.Step.Unanswered(listOf("card A2")), step)
