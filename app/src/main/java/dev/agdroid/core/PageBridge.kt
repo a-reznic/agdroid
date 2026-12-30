@@ -91,9 +91,14 @@ object PageBridge {
 
     /**
      * Скрипт моста: адаптер `data-agterm` (iOS `adapterScript`, дословно по поведению) и с [javascript] —
-     * `window.agterm.request`. Запросы и ответы — строки JSON через [LISTENER], ответ находит свой запрос по id.
+     * `window.agterm`. Запросы и ответы — строки JSON через [LISTENER], ответ находит свой запрос по id. У панели
+     * [panel] нет `emit` и `expose`: мак их панелям не даёт (iOS `HtmlOverlayPage`, `refusesText`).
      */
-    fun script(javascript: Boolean): String = PRELUDE + ADAPTER + (if (javascript) HELPER else "") + "})();"
+    fun script(javascript: Boolean, panel: Boolean = false): String =
+        PRELUDE + ADAPTER + (if (javascript) HELPER + (if (panel) "" else REPLICA) + EXPORT else "") + "})();"
+
+    /** Имя события и его данные вместе (agtermCore `PageEvent.maxBytes`); точно считает мак, здесь — чтобы не слать лишнего. */
+    private const val EVENT_BYTES = 16 * 1024
 
     private const val PRELUDE = """(() => {
   const port = window.$LISTENER;
@@ -194,6 +199,26 @@ object PageBridge {
     if (args !== undefined) body.args = args;
     return post(body);
   };
-  Object.defineProperty(window, 'agterm', {value: Object.freeze({request}), enumerable: false});
+  const members = {request};
+"""
+
+    // iOS `HtmlOverlayBridge.replicaMembers`. `expose` ничего не регистрирует: методы страницы зовут только на маке, где
+    // она открыта, но без функции её скрипт упал бы на старте. Данные события — текстом JSON, чтобы дошёл и явный null
+    private const val REPLICA = """
+  members.expose = async () => async () => {};
+  members.emit = async (event, data) => {
+    if (typeof event !== 'string') throw new TypeError('emit: pass an event name, such as comments.changed');
+    const args = {event};
+    if (data !== undefined) {
+      args.data = JSON.stringify(data);
+      if (args.data === undefined) throw new TypeError('emit: the data is not JSON');
+      if (args.data.length > $EVENT_BYTES) throw new Error('emit: the event name and data are larger than $EVENT_BYTES bytes');
+    }
+    await request('page.emit', {args});
+  };
+"""
+
+    private const val EXPORT = """
+  Object.defineProperty(window, 'agterm', {value: Object.freeze(members), enumerable: false});
 """
 }

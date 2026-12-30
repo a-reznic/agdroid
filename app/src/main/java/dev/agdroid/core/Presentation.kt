@@ -229,7 +229,7 @@ object Presentation {
     private fun look(a: JsonObject): HostLook? {
         val palette = (a["palette"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
         return HostLook(a.s("foreground"), a.s("background"), a.s("cursor"), palette, a.s("cursorStyle"),
-            (a["cursorBlink"] as? JsonPrimitive)?.booleanOrNull).takeIf { it != HostLook.EMPTY }
+            (a["cursorBlink"] as? JsonPrimitive)?.booleanOrNull, a.s("sidebarBackground")).takeIf { it != HostLook.EMPTY }
     }
 
     private fun status(s: JsonObject): Status? {
@@ -296,6 +296,7 @@ object Presentation {
 data class HostLook(
     val foreground: String? = null, val background: String? = null, val cursor: String? = null,
     val palette: List<String> = emptyList(), val cursorStyle: String? = null, val cursorBlink: Boolean? = null,
+    val sidebarBackground: String? = null,
 ) {
     companion object { val EMPTY = HostLook() }
 }

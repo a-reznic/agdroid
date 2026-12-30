@@ -119,9 +119,9 @@ object PageTheme {
         "const s=document.createElement('style');s.id='agterm-theme';s.textContent=${kotlinx.serialization.json.JsonPrimitive(css)};r.prepend(s);return true};" +
         "if(!put())new MutationObserver((_,o)=>{if(put())o.disconnect()}).observe(document,{childList:true})}"
 
-    fun css(background: String, foreground: String, dark: Boolean, palette: List<String>, styled: Boolean): String {
+    fun css(background: String, foreground: String, dark: Boolean, palette: List<String>, styled: Boolean, sidebar: String = background): String {
         val vars = buildString {
-            append("--agterm-background: $background; --agterm-foreground: $foreground;")
+            append("--agterm-background: $background; --agterm-foreground: $foreground; --agterm-sidebar-background: $sidebar;")
             palette.forEachIndexed { i, c -> append(" --agterm-color-$i: $c;") }
         }
         val scheme = if (styled) "color-scheme: ${if (dark) "dark" else "light"}; color: $foreground; " else ""

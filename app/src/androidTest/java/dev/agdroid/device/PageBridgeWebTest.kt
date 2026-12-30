@@ -112,6 +112,21 @@ class PageBridgeWebTest {
         assertEquals(listOf("""{"cmd":"session.notify","target":"S","args":{"text":"js"}}"""), received.map { Json.parseToJsonElement(it).toString() })
     }
 
+    // страница с `expose` на старте не должна упасть, а явный null в событии — дойти до мака, а не пропасть
+    @Test fun aPageEmitsEventsAndSurvivesExpose() {
+        val seen = page("""<html><head></head><body><p id="mark">untouched</p><script>(async () => {
+            const say = (text) => document.getElementById('mark').textContent += '|' + text;
+            await (await agterm.expose('notes.list', () => []))();
+            await agterm.emit('task.done');
+            await agterm.emit('task.done', null);
+            await agterm.emit('big.data', 'x'.repeat(20000)).catch(() => say('too big'));
+            await agterm.emit('bad.data', () => {}).catch(() => say('not json'));
+            say('answered');
+            })()</script></body></html>""", javascript = true, "document.getElementById('mark').textContent")
+        assertEquals("untouched|too big|not json|answered", seen)
+        assertEquals(listOf("""{"cmd":"page.emit","args":{"event":"task.done"}}""", """{"cmd":"page.emit","args":{"event":"task.done","data":"null"}}"""), received.toList())
+    }
+
     @Test fun anOwnPageReloadDefaultsToCurrentAndExplicitFalseReloadsOriginal() {
         assumeTrue(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
         val page = PresentationPage("bridge-own-reload", "T", "reload", PageSource.File("/p/a.html", null))

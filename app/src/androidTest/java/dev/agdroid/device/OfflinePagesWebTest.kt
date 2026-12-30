@@ -168,6 +168,20 @@ class OfflinePagesWebTest {
         }
     }
 
+    // Ctrl+Enter при открытой заметке, пока фокус не в ней, отправлял всю проверку вместо сохранения заметки
+    @Test fun ctrlEnterOutsideAnOpenNoteSavesItAndDoesNotSubmit() {
+        review("<h1>one</h1>\n<p>two\nthree</p>\n") { run ->
+            val key = { k: String, ctrl: Boolean -> run("document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '$k', ctrlKey: $ctrl, bubbles: true, cancelable: true}))") }
+            key("A", false)
+            waitFor { run("!!document.querySelector('.editor textarea')") == "true" }
+            run("document.querySelector('.editor textarea').value = 'typed'")
+            key("Enter", true)
+            waitFor { run("!document.querySelector('.editor') && document.body.textContent.includes('typed')") == "true" }
+            waitFor { requests.any { "edit" in it && "typed" in it } }
+            assertEquals(emptyList<String>(), requests.filter { "submit" in it })
+        }
+    }
+
     private fun waitFor(what: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
         while (!what()) { check(System.nanoTime() < end) { "not in time, sent: $requests" }; Thread.sleep(50) }

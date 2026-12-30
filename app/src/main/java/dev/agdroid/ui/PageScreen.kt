@@ -87,9 +87,13 @@ import java.io.ByteArrayInputStream
 import java.util.Base64
 import java.util.UUID
 
-/** Цвета страницы (04 §5.1): темы приложения, а у страницы над терминалом — темы мака, если он её прислал. */
-data class PageColors(val background: String, val foreground: String, val dark: Boolean, val palette: List<String> = PageTheme.palette(dark)) {
-    fun css(styled: Boolean) = PageTheme.css(background, foreground, dark, palette, styled)
+/**
+ * Цвета страницы (04 §5.1): темы приложения, а у страницы над терминалом — темы мака, если он её прислал.
+ * [sidebar] — боковая панель мака или список сессий телефона; свой фон страницы его не меняет.
+ */
+data class PageColors(val background: String, val foreground: String, val dark: Boolean, val palette: List<String> = PageTheme.palette(dark),
+                      val sidebar: String = background) {
+    fun css(styled: Boolean) = PageTheme.css(background, foreground, dark, palette, styled, sidebar)
 }
 
 /** Тема терминала мака для страниц над ним (iOS `TerminalScreen.pageTheme`); у прочих страниц — null. */
@@ -110,12 +114,13 @@ fun pageColors(backgroundColor: String? = null): PageColors {
         val bg = PageTheme.hex(backgroundColor) ?: host.getProperty("background")
         val dark = PageTheme.isDark(bg)
         return PageColors(bg, host.getProperty("foreground"), dark,
-            PageTheme.palette(dark).mapIndexed { i, own -> look.palette.getOrNull(i)?.let(PageTheme::hex) ?: own })
+            PageTheme.palette(dark).mapIndexed { i, own -> look.palette.getOrNull(i)?.let(PageTheme::hex) ?: own },
+            PageTheme.hex(look.sidebarBackground) ?: host.getProperty("background"))
     }
     // фон, заданный странице (`--background-color`), и читаемый на нём текст
     PageTheme.hex(backgroundColor)?.let { bg ->
         val dark = PageTheme.isDark(bg)
-        return PageColors(bg, (if (dark) Palettes.dark else Palettes.light).onBackground.hex(), dark)
+        return PageColors(bg, (if (dark) Palettes.dark else Palettes.light).onBackground.hex(), dark, sidebar = MaterialTheme.colorScheme.background.hex())
     }
     val dark = resolveTheme(mode, isSystemInDarkTheme()) != ThemeMode.LIGHT
     return PageColors(MaterialTheme.colorScheme.background.hex(), MaterialTheme.colorScheme.onBackground.hex(), dark)
@@ -350,7 +355,7 @@ fun PageWeb(
     val links = page.markdownLinks?.takeIf { page.source is PageSource.Markdown }
     val bridged = bridge != null && PageBridge.bridged(page.source) && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
     val nonce = remember(page.page) { java.util.UUID.randomUUID().toString().replace("-", "") }
-    val bridgeScript = remember(page.page) { PageBridge.script(page.javascript) + if (refusesText) dev.agdroid.core.Panels.TEXT_GUARD else "" }
+    val bridgeScript = remember(page.page) { PageBridge.script(page.javascript, panel = refusesText) + if (refusesText) dev.agdroid.core.Panels.TEXT_GUARD else "" }
     val noScript = bridged && !page.javascript
     /** Документ по ссылке markdown-страницы: только `.md` внутри `root`, собранный как первый; всё прочее — 404. */
     fun linkedMarkdown(path: String, mainFrame: Boolean): WebResourceResponse {
@@ -588,8 +593,9 @@ fun PageWeb(
             WebViewCompat.addDocumentStartJavaScript(w, PageTheme.script(colors.css(styled = false)), setOf("*")) else null
         onDispose { runCatching { script?.remove() } }
     }
-    // ссылку из-за темы не перезагружаем: в ней могла быть набранная форма (iOS `HtmlOverlayPage.applyTheme`)
-    LaunchedEffect(web, page.source, colors.takeIf { home == null }, generation) {
+    // ссылку из-за темы не перезагружаем: в ней могла быть набранная форма (iOS `HtmlOverlayPage.applyTheme`); остальные —
+    // из-за одного цвета боковой панели: на маке его ведут ползунком, страница возьмёт его со следующей загрузкой
+    LaunchedEffect(web, page.source, colors.copy(sidebar = "").takeIf { home == null }, generation) {
         val w = web ?: return@LaunchedEffect
         val base = "https://$origin/"
         try {

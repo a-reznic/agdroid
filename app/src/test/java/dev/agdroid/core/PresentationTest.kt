@@ -103,8 +103,8 @@ class PresentationTest {
     // объявленный «appearance» обязывает разбирать тему мака: кадр как его кодирует agtermCore (sortedKeys), пустая тема
     // в снимке (мак тему не делит) — это «рисуем свою», а не тема без цветов
     @Test fun macLookFramesDecode() {
-        val f = Presentation.parse("""{"appearance":{"background":"#282c34","cursor":"cell-foreground","cursorBlink":false,"cursorStyle":"bar","foreground":"#abb2bf","palette":["#000000","#e06c75"]},"gen":3,"kind":"appearance","rev":9}""") as Frame.LookChanged
-        assertEquals(HostLook("#abb2bf", "#282c34", "cell-foreground", listOf("#000000", "#e06c75"), "bar", false), f.look)
+        val f = Presentation.parse("""{"appearance":{"background":"#282c34","cursor":"cell-foreground","cursorBlink":false,"cursorStyle":"bar","foreground":"#abb2bf","palette":["#000000","#e06c75"],"sidebarBackground":"#21252b"},"gen":3,"kind":"appearance","rev":9}""") as Frame.LookChanged
+        assertEquals(HostLook("#abb2bf", "#282c34", "cell-foreground", listOf("#000000", "#e06c75"), "bar", false, "#21252b"), f.look)
         val empty = Presentation.parse("""{"gen":3,"kind":"snapshot","rev":1,"snapshot":{"appearance":{"palette":[]}}}""") as Frame.Snapshot
         assertNull(empty.look)
         val withdrawn = Presentation.parse("""{"appearance":{"palette":[]},"gen":3,"kind":"appearance","rev":10}""") as Frame.LookChanged

@@ -6,10 +6,21 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+### Added
+
+- HTML pages opened with `--js` can send events with `agterm.emit()`, as they do on the Mac. It needs an agterm newer than 0.50.0.
+- Pages can use the color of the Mac's sidebar, `--agterm-sidebar-background`. A Mac with agterm 0.50.0 does not send it, and the page gets
+  the background of the terminal.
+
 ### Changed
 
 - A new version of agdroid is now offered over the session list too: with a single host the app opens there, and the offer was only
   on the hosts screen. The app also looks for a new version when you come back to it, still once a day at most.
+
+### Fixed
+
+- In a review, Ctrl+Enter on a hardware keyboard saves the open note even when the cursor is outside it. It used to send the whole review.
+- An HTML page that offers its functions with `agterm.expose()` no longer stops with an error when it opens on the phone.
 
 ## [0.15.3] - 2026-12-30
 

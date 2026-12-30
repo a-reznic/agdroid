@@ -181,6 +181,26 @@ class PageScreenTest {
         assertEquals("https://example.com/form", shadow.lastLoadedUrl)
     }
 
+    // ползунок цвета боковой панели на маке шлёт тему за темой: страница перезагружалась бы и теряла набранное
+    @Test fun aNewSidebarTintDoesNotReloadAPage() {
+        lateinit var root: android.view.View
+        var look by androidx.compose.runtime.mutableStateOf(dev.agdroid.core.HostLook(background = "#102030", sidebarBackground = "#112233"))
+        rule.setContent { root = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.CompositionLocalProvider(LocalHostLook provides look) {
+                PageWeb(dev.agdroid.core.PresentationPage("P", "T", "x", dev.agdroid.core.PageSource.File("/p/a.html", null)), { error("no files") }) } }
+        fun web(v: android.view.View = root): android.webkit.WebView? = v as? android.webkit.WebView
+            ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { web(g.getChildAt(it)) } }
+        rule.waitForIdle()
+        val shadow = org.robolectric.Shadows.shadowOf(web()!!)
+        rule.runOnUiThread { web()!!.loadUrl("https://example.com/form") } // метка: новая загрузка страницы её сменит
+        look = look.copy(sidebarBackground = "#445566")
+        rule.waitForIdle()
+        assertEquals("https://example.com/form", shadow.lastLoadedUrl)
+        look = look.copy(background = "#ffffff")
+        rule.waitForIdle()
+        org.junit.Assert.assertNotEquals("https://example.com/form", shadow.lastLoadedUrl)
+    }
+
     @Test fun noNavigationBarWhenPageHasNone() {
         mac.pageAttachReply = page("""{"url":{"_0":"https://example.com/"}}""", nav = false)
         show()
