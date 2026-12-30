@@ -13,6 +13,9 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
   every drop and the agent does not print the conversation again because of it.
 - After you leave a full-screen program such as vim or less that was open when the session connected, the text from before it is
   there again instead of an empty terminal.
+- A wide table in a markdown page or a review scrolls sideways in place, and its words are no longer broken into pieces; the text
+  around it and the notes stay in view.
+- A table row with a note on it no longer moves one column to the right in a review.
 
 ## [0.15.2] - 2026-12-28
 
