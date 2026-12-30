@@ -10,6 +10,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
+import androidx.lifecycle.repeatOnLifecycle
 import dev.agdroid.hosts.LastSeen
 import dev.agdroid.core.SessionList
 import dev.agdroid.ssh.HostLogin
@@ -303,7 +304,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
                 LaunchedEffect(notified) { notified?.let { if (it !is Screen.Terminal) hideKeyboard(); screen = it; notified = null } }
-                LaunchedEffect(Unit) { UpdateCheck.run(this@MainActivity) }
+                // и при возврате: приложение живёт в фоне неделями, запуска можно не дождаться
+                LaunchedEffect(Unit) { repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) { UpdateCheck.run(this@MainActivity) } }
                 var hosts by remember { mutableStateOf(store.all()) }
                 val back = {
                     hideKeyboard()
@@ -371,11 +373,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         ) { inner ->
             LazyColumn(Modifier.padding(inner).fillMaxSize().readable()) {
                 UpdateCheck.offer.value?.let { r -> item(key = "update") {
-                    var details by remember { mutableStateOf(false) }
-                    UpdateBanner(r, onLater = { UpdateCheck.later(this@MainActivity) }, onDetails = { details = true },
-                        Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    if (details) UpdateDialog(r, onLater = { details = false; UpdateCheck.later(this@MainActivity) },
-                        onSkip = { details = false; UpdateCheck.skip(this@MainActivity) }, onClose = { details = false })
+                    UpdateOffer(r, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 } }
                 if (hosts.isEmpty()) item {
                     Text(stringResource(R.string.hosts_empty),

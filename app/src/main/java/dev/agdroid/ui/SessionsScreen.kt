@@ -403,6 +403,10 @@ fun SessionsScreen(
                     }
                 }
             }
+            // единственный хост открывается сразу на сессиях: плашку с экрана хостов там не увидеть
+            UpdateCheck.offer.value?.let {
+                UpdateOffer(it, Modifier.readable().padding(horizontal = 16.dp, vertical = 8.dp), banner = !searching && statusBanner(state) == null)
+            }
             // место под кнопку «Новая сессия»: она не закрывает последнюю строку
             LazyColumn(Modifier.fillMaxSize().readable().testTag("sessions"),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (onNewSession != null) 88.dp else 0.dp)) {

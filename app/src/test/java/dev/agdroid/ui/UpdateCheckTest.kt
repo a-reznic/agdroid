@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,4 +64,21 @@ class UpdateCheckTest {
         found("99.0.1", tomorrow)
         assertEquals("99.0.1", offered(tomorrow))
     }
+
+    // с одним хостом экрана хостов не видно; приложение живёт в фоне и узнаёт о версии при возврате
+    @Test fun theOnlyHostShowsTheOfferOverItsSessionsAfterAReturn() = withMac(rule, ctx, { _, _ ->
+        ctx.getSharedPreferences("updates", Context.MODE_PRIVATE).edit().clear().putLong("last", System.currentTimeMillis()).commit()
+        ActivityScenario.launch(MainActivity::class.java).use { app ->
+            rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("sessions")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("update-banner").assertDoesNotExist()
+            app.moveToState(Lifecycle.State.CREATED)
+            found("99.0.0")
+            app.moveToState(Lifecycle.State.RESUMED)
+            rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("update-banner")).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithTag("sessions").assertExists()
+            rule.onNodeWithTag("update-later").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithTag("update-banner").assertDoesNotExist()
+        }
+    })
 }

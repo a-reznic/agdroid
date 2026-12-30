@@ -6,6 +6,11 @@ Every line also goes into CHANGELOG.ru.md: the release carries both, and the app
 
 ## [Unreleased]
 
+### Changed
+
+- A new version of agdroid is now offered over the session list too: with a single host the app opens there, and the offer was only
+  on the hosts screen. The app also looks for a new version when you come back to it, still once a day at most.
+
 ## [0.15.3] - 2026-12-30
 
 ### Fixed

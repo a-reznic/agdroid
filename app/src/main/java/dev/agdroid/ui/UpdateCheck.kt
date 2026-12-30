@@ -21,6 +21,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +51,13 @@ object UpdateCheck {
         if (!on) offer.value = null
     }
 
-    /** На старте приложения: показать уже найденное и, если пора, спросить GitHub. Ошибки сети молча ждут следующего дня. */
+    /** На старте и при возврате в приложение: показать уже найденное и, если пора, спросить GitHub. Ошибки сети молча ждут следующего раза. */
     suspend fun run(c: Context, now: Long = System.currentTimeMillis()) {
+        // вернулись из настройки «Установка приложений» или с окна установки: плашка с ходом обновления остаётся
+        when (UpdateInstall.state.value) {
+            is UpdateInstall.State.Downloading, UpdateInstall.State.Installing, is UpdateInstall.State.NeedsPermission -> return
+            else -> {}
+        }
         val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         show(c, now)
         if (!Updates.due(enabled(c), p.getLong("last", 0), now)) return
@@ -116,8 +122,18 @@ object UpdateCheck {
     }
 }
 
+/** Плашка и экран обновления за ней. [banner] прячет только плашку: открытое «Что нового» не закрывается само. */
+@Composable
+fun UpdateOffer(release: Updates.Release, modifier: Modifier = Modifier, banner: Boolean = true) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var details by remember { mutableStateOf(false) }
+    if (banner) UpdateBanner(release, onLater = { UpdateCheck.later(context) }, onDetails = { details = true }, modifier)
+    if (details) UpdateDialog(release, onLater = { details = false; UpdateCheck.later(context) },
+        onSkip = { details = false; UpdateCheck.skip(context) }, onClose = { details = false })
+}
+
 /**
- * Плашка на экране хостов: новая версия; «Что нового» открывает экран обновления, «Обновить» ставит сразу.
+ * Плашка на экранах хостов и сессий: новая версия; «Что нового» открывает экран обновления, «Обновить» ставит сразу.
  * Загрузка и её ошибки видны прямо в плашке.
  */
 @Composable
