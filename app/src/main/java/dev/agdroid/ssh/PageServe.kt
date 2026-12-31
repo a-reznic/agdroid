@@ -132,7 +132,19 @@ class PageServeClient(input: InputStream, private val out: OutputStream, private
     fun review(request: String, timeoutMs: Long = 30_000): String =
         request(timeoutMs, bridges, cancel = false) { id -> PageServeFrame.review(id, request) }.reply ?: throw Failed("no reply")
 
-    private fun request(timeoutMs: Long, slots: Semaphore = inFlight, cancel: Boolean = true, limit: Int = MAX_FILE_BYTES, frame: (Int) -> String): Pending {
+    /** Вопрос о папке: ответ — JSON [dev.agdroid.core.FolderAnswer]. [Call.cancel] снимает его и на маке: git там мог застрять надолго. */
+    fun folder(request: String, call: Call = Call(), timeoutMs: Long = 30_000): String =
+        request(timeoutMs, call = call) { id -> PageServeFrame.folder(id, request) }.body.toString("UTF-8")
+
+    /** Запрос в полёте, который можно снять с другого потока. */
+    class Call {
+        private var stop: (() -> Unit)? = null
+        private var cancelled = false
+        internal fun started(stop: () -> Unit) { synchronized(this) { this.stop = stop; cancelled }.let { if (it) stop() } }
+        fun cancel() { synchronized(this) { cancelled = true; stop }?.invoke() }
+    }
+
+    private fun request(timeoutMs: Long, slots: Semaphore = inFlight, cancel: Boolean = true, limit: Int = MAX_FILE_BYTES, call: Call? = null, frame: (Int) -> String): Pending {
         if (closed) throw Lost("channel closed")
         if (!slots.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS)) throw Failed("timeout")
         try {
@@ -142,6 +154,7 @@ class PageServeClient(input: InputStream, private val out: OutputStream, private
             if (line.length >= PageServeFrame.MAX_LINE) throw TooLong()
             pending[id] = p
             send(line)
+            call?.started { if (pending.remove(id) != null) { p.error = "cancelled"; p.done.countDown(); runCatching { send(PageServeFrame.cancel(id)) } } }
             if (!p.done.await(timeoutMs, TimeUnit.MILLISECONDS)) {
                 pending.remove(id)
                 if (cancel) runCatching { send(PageServeFrame.cancel(id)) }

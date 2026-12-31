@@ -32,7 +32,7 @@ object Presentation {
      * markdown, текстом, документом и PDF, логи и текстовые действия (поиск, перенос, diff, JSON Lines), ссылки markdown,
      * проброс dev-сервера. `page.accept` — как у iPhone: страницу с `acceptFiles` берём, файлы в неё не пускаем (FILE_GUARD).
      */
-    val PHONE_KINDS = listOf("status", "status.clear", "lead.report", "offer.id", "ended", "asks.only", "ask.form", "ask.other", "pending.snapshot", "page.content", "page.document", "page.pdf", "page.text", "page.links", "page.forward", "page.files", "page.expand", "page.table", "page.accept", "page.review", "appearance") + PAGE_KINDS
+    val PHONE_KINDS = listOf("status", "status.clear", "lead.report", "offer.id", "ended", "asks.only", "ask.form", "ask.other", "pending.snapshot", "page.content", "page.document", "page.pdf", "page.text", "page.links", "page.forward", "page.files", "page.expand", "page.table", "page.accept", "page.review", "page.folder", "appearance") + PAGE_KINDS
 
     fun cmd(session: String) = "zmx present ${Remote.shQuote(session)}"
 
@@ -83,8 +83,11 @@ object Presentation {
         putJsonObject("page") { offer?.let { put("offer", it) }; put("page", page); reason?.let { put("reason", it) } }
     }
 
-    fun pageState(gen: Int, s: PageState) = frame("page.state", gen) {
+    /** [folderChange] уходит один раз: по нему мак запоминает место, а не по [PageState.folder]. */
+    fun pageState(gen: Int, s: PageState, folderChange: FolderChange? = null) = frame("page.state", gen) {
         putJsonObject("page") {
+            s.folder?.let { put("folder", it.json()) }
+            folderChange?.let { put("folderChange", it.json()) }
             s.address?.let { put("address", it.take(8192)) }
             put("appliedSeq", s.appliedSeq); put("canGoBack", s.canGoBack); put("canGoForward", s.canGoForward)
             s.error?.let { put("error", it.take(1024)) }
@@ -97,9 +100,10 @@ object Presentation {
     }
 
     /** Ответ на текстовую команду мака (04 §3.3.7). */
-    fun pageResult(gen: Int, page: String, offer: Int?, seq: Int, ok: Boolean, text: String? = null, error: String? = null, state: TextState? = null) =
+    fun pageResult(gen: Int, page: String, offer: Int?, seq: Int, ok: Boolean, text: String? = null, error: String? = null, state: TextState? = null, folder: FolderState? = null) =
         frame("page.result", gen) {
             putJsonObject("page") {
+                folder?.let { put("folder", it.json()) }
                 error?.let { put("error", it.take(1024)) }
                 offer?.let { put("offer", it) }
                 put("ok", ok); put("page", page); put("seq", seq)
@@ -113,6 +117,8 @@ object Presentation {
         val page: String, val offer: Int?, val load: String = "loading", val title: String? = null, val address: String? = null,
         val error: String? = null, val canGoBack: Boolean = false, val canGoForward: Boolean = false,
         val hidden: Boolean = false, val appliedSeq: Int = 0, val text: TextState? = null,
+        /** Только у страницы файлов. */
+        val folder: FolderState? = null,
     )
 
     data class Button(val id: String, val label: String)
@@ -133,7 +139,7 @@ object Presentation {
         val isText get() = action in TEXT_ACTIONS
     }
 
-    val TEXT_ACTIONS = setOf("follow", "search", "wrap", "expand", "changes", "files")
+    val TEXT_ACTIONS = setOf("follow", "search", "wrap", "expand", "changes", "files", "openFile", "diff")
 
     sealed interface Frame {
         val gen: Int

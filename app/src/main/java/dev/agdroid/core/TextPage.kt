@@ -66,6 +66,10 @@ object TextPage {
     const val MAX_BYTES = 4 shl 20
     const val DEFAULT_TAIL = 5_000
 
+    /** Текст файла; null — он не текстовый (не UTF-8 или с нулевым байтом), и вместо него была бы пустая или битая страница. */
+    fun validate(data: ByteArray): String? = if (0.toByte() in data) null
+        else runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString() }.getOrNull()
+
     /** Язык подсветки highlight.js по имени файла (`TextPage.grammar(forFile:)`); null — показать без подсветки. */
     fun grammar(path: String): String? = GRAMMARS[ext(path)] ?: BY_NAME[path.substringAfterLast('/')]
 

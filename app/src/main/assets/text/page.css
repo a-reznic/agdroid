@@ -4,6 +4,7 @@ pre>div{position:relative;min-height:1.45em;padding:0 10px}
 body.wrap pre{white-space:pre-wrap;overflow-wrap:anywhere;width:auto}
 body.num pre>div{padding-left:calc(var(--digits)*1ch + 22px);counter-increment:line}
 body.num pre>div::before{content:counter(line);position:absolute;left:0;width:calc(var(--digits)*1ch + 10px);text-align:right;color:var(--muted)}
+body.file.num pre>div.dd,body.file.num pre>div.dn{counter-increment:none}body.file.num pre>div.dd::before,body.file.num pre>div.dn::before{content:none}
 /* большой файл: строки за экраном не рисуются (вчетверо быстрее), ширину и высоту тогда надо знать заранее */
 body.big:not(.wrap) pre{min-width:max(100%,calc(var(--cols)*1ch + var(--digits)*1ch + 32px))}
 body.big:not(.wrap) pre>div{content-visibility:auto;contain-intrinsic-height:1.45em}

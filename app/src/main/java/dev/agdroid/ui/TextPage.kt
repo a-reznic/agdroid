@@ -84,12 +84,14 @@ import kotlinx.serialization.json.intOrNull
  * Те же действия приходят с мака (`agtermctl session overlay search|wrap|follow`) и отвечаются `page.result` (§3.3.7).
  * Все вызовы — с главного потока.
  */
-class TextController(log: Boolean, follow: Boolean, seed: dev.agdroid.core.TextSeed? = null, path: String = "") {
+class TextController(log: Boolean, follow: Boolean, seed: dev.agdroid.core.TextSeed? = null, path: String = "",
+                     /** Изменения одного файла папки: без шапки патча, с номерами строк самого файла (agterm `data-diff="file"`). */
+                     private val ofFile: Boolean = false) {
     /** diff — шаги по изменениям и файлам; JSON Lines — раскладка записей. Только у статичной страницы, лог всегда как есть. */
-    val isDiff = !log && TextPage.isDiff(path)
-    val isJsonLines = !log && TextPage.isJsonLines(path)
+    val isDiff = ofFile || !log && TextPage.isDiff(path)
+    val isJsonLines = !ofFile && !log && TextPage.isJsonLines(path)
     /** CSV или TSV открывается колонками, как у мака; состояние, присланное маком, главнее. */
-    val isTable = !log && TextPage.isTable(path)
+    val isTable = !ofFile && !log && TextPage.isTable(path)
     private val tsv = TextPage.isTsv(path)
     private val grammar = if (log || isDiff) null else TextPage.grammar(path)
     internal val highlights = isDiff || grammar != null
@@ -177,13 +179,20 @@ class TextController(log: Boolean, follow: Boolean, seed: dev.agdroid.core.TextS
         if (isDiff) {
             // цвета, с которыми дифф сохранили, прячут «+» и «−» в начале строк; свои цвета здесь важнее
             shown = DiffPage.stripEscapes(shown.replace("\r\n", "\n").replace('\r', '\n'))
-            val lines = shown.split('\n')
-            val kinds = DiffPage.kinds(lines)
-            val blocks = DiffPage.blocks(kinds)
+            var lines = shown.split('\n')
+            var kinds = DiffPage.kinds(lines)
             sections = DiffPage.sections(shown)
-            js("agDiff(${str(String(kinds))},${Json.encodeToString(blocks.map { listOf(it[0], it[1]) })},${Json.encodeToString(sections.map { it.line })},${Json.encodeToString(sections.map { TextPage.grammar(it.path) })})")
-            set { st -> st.copy(changes = TextState.Changes(blocks.size, 0),
-                files = sections.firstOrNull()?.let { TextState.Files(sections.size, 1, it.path) }) }
+            // файл, сменивший тип, git печатает двумя: тогда с шапками, иначе их не различить
+            val single = ofFile && sections.size == 1
+            if (single) {
+                val first = kinds.indexOfFirst { it != 'h' }.coerceAtLeast(0)
+                lines = lines.drop(first); kinds = kinds.copyOfRange(first, kinds.size); shown = lines.joinToString("\n")
+                sections = listOf(sections[0].copy(line = 0))
+            }
+            val blocks = DiffPage.blocks(kinds)
+            js("agDiff(${str(String(kinds))},${Json.encodeToString(blocks.map { listOf(it[0], it[1]) })},${Json.encodeToString(sections.map { it.line })},${Json.encodeToString(sections.map { TextPage.grammar(it.path) })},$single)")
+            set { st -> st.copy(changes = TextState.Changes(blocks.size, st.changes?.current?.takeIf { it <= blocks.size && ofFile } ?: 0),
+                files = sections.firstOrNull()?.takeIf { !single }?.let { TextState.Files(sections.size, 1, it.path) }) }
         }
         val (cur, n) = pair(js("agUpdate(${str(shown)},${Json.encodeToString(grammar)},${!isLog && !laid})"))
         if (_state.value.query != null) set { it.copy(matches = n, current = cur.takeIf { n > 0 }) }
@@ -249,6 +258,8 @@ fun TextPageView(
     controller: TextController,
     modifier: Modifier = Modifier,
     active: Boolean = true,
+    /** Выросло — прочитать файл заново, не теряя места. */
+    revision: Int = 0,
     onLoad: (WebLoad, String?) -> Unit = { _, _ -> },
 ) {
     val src = page.source as PageSource.Text
@@ -263,6 +274,7 @@ fun TextPageView(
     var goneAt by remember { mutableStateOf(-10_000L) }
     var dead by remember { mutableStateOf(false) }
     val stopped = stringResource(R.string.page_stopped)
+    val binary = stringResource(R.string.text_binary)
 
     Column(modifier.fillMaxSize()) {
         TextTools(controller, state, searchOpen, onSearch = { scope.launch { controller.search(it) } },
@@ -317,15 +329,20 @@ fun TextPageView(
     // после перезагрузки страница новая: вернуть поиск
     LaunchedEffect(controller, loadedOnce, generation) { state.query?.let { if (loadedOnce || tail == null) controller.search(it) } }
 
-    if (tail == null) LaunchedEffect(page.page, generation) {
+    val read by androidx.compose.runtime.rememberUpdatedState(fetch)
+    val loaded by androidx.compose.runtime.rememberUpdatedState(onLoad)
+    var first by remember(generation) { mutableStateOf(true) }
+    if (tail == null) LaunchedEffect(page.page, generation, revision) {
         try {
-            val body = withContext(Dispatchers.IO) { fetch(src.path).body }
+            val body = withContext(Dispatchers.IO) { read(src.path).body }
             require(body.size <= TextPage.MAX_BYTES) { "text is over 4 MiB" }
-            controller.show(body.toString(Charsets.UTF_8))
-            src.line?.let { controller.js("agLine($it)") }
-            onLoad(WebLoad("loaded", title = null), src.path)
+            controller.show(requireNotNull(TextPage.validate(body)) { binary })
+            error = null
+            if (first) src.line?.let { controller.js("agLine($it)") }
+            first = false
+            loaded(WebLoad("loaded", title = null), src.path)
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            error = e.message ?: e.toString(); onLoad(WebLoad("failed", error = error), src.path)
+            error = e.message ?: e.toString(); loaded(WebLoad("failed", error = error), src.path)
         }
     } else {
         val following = state.following == true

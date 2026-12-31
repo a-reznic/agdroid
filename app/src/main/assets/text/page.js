@@ -1,6 +1,6 @@
 // Текстовая страница: строки, поиск, подсветка кода, цвета ANSI, диффы и слежение за логом. Вызывает TextController.
 var T='',R=[],H=[],Q='',cur=0,n=0,follow=false,touch=0,K='',B=[],S=[],G=[],bc=-1;
-var CLS={'+':'da','-':'dd','h':'dh'};
+var CLS={'+':'da','-':'dd','h':'dh','\\':'dn'};
 var HL_MAX=256*1024,RUNS_MAX=100000,BIG=5000; // больше — без цветов: разметка тормозила бы страницу
 function cls(i){return ((CLS[K.charAt(i)]||'')+(bc>=0&&i>=B[bc][0]&&i<=B[bc][1]?' chg':'')).trim()}
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
@@ -61,8 +61,8 @@ function agStep(f){if(!n)return [0,0];cur=f?cur%n+1:(cur-2+n)%n+1;follow=false;m
 function agWrap(w){document.body.classList.toggle('wrap',w);if(follow)bottom()}
 function agFollow(f){follow=f;if(f)bottom()}
 function agTable(t){document.body.classList.toggle('table',t)}
-/** k — вид каждой строки, b — блоки изменений, s — первые строки файлов, g — язык каждого файла. */
-function agDiff(k,b,s,g){K=k;B=b;S=s;G=g;bc=-1}
+/** k — вид каждой строки, b — блоки изменений, s — первые строки файлов, g — язык каждого файла, one — изменения одного файла: номера строк его. */
+function agDiff(k,b,s,g,one){if(!one||bc>=b.length)bc=-1;K=k;B=b;S=s;G=g;document.body.classList.toggle('file',!!one)}
 function top0(i){var e=document.getElementById('L'+(i+1));return e?e.getBoundingClientRect().top+scrollY:0}
 function shown(b){var t=top0(b[0]),e=top0(b[1])+20;return e>scrollY&&t<scrollY+innerHeight}
 function fileOf(i){var f=0;for(var j=0;j<S.length;j++)if(S[j]<=i)f=j+1;return f}

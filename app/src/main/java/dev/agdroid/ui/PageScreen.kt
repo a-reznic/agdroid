@@ -155,13 +155,13 @@ fun injectTheme(html: String, css: String, nonce: String? = null, script: String
 }
 
 /** Markdown-страница целиком: `.md` и картинки по каналу, HTML из ассетов (04 §5.4). */
-suspend fun buildMarkdown(fetch: (String) -> PageServeClient.Response, path: String, assets: (String) -> String, css: String, links: Boolean = false): String =
+suspend fun buildMarkdown(fetch: (String) -> PageServeClient.Response, path: String, assets: (String) -> String, css: String, links: Boolean = false, root: String? = null): String =
     withContext(Dispatchers.IO) {
         val md = fetch(path).body
         require(md.size <= MarkdownPage.MAX_BYTES) { "markdown is over 4 MiB" }
         val text = md.toString(Charsets.UTF_8)
         var total = 0
-        val images = MarkdownPage.imageReferences(text, MarkdownPage.folderOf(path)).mapNotNull { img ->
+        val images = MarkdownPage.imageReferences(text, MarkdownPage.folderOf(path), root ?: MarkdownPage.folderOf(path)).mapNotNull { img ->
             val r = runCatching { fetch(img.path) }.getOrNull() ?: return@mapNotNull null
             if (!r.mimeType.startsWith("image/") || total + r.body.size > MarkdownPage.MAX_IMAGE_BYTES) return@mapNotNull null
             total += r.body.size
@@ -325,8 +325,14 @@ fun PageWeb(
     online: Boolean = true,
     /** Причина понятнее той, что скажет WebView. */
     failure: String? = null,
+    /** Файл папки: картинки markdown берутся со всей папки, а не только рядом. */
+    root: String? = null,
 ) {
-    if (page.source is PageSource.Pdf) return key(again) { PdfPages(page.source.path, fetch, modifier, control, onLoad) }
+    if (page.source is PageSource.Pdf) {
+        PdfPages(page.source.path, fetch, modifier, control, onLoad)
+        // не создавая заново: прежний документ остаётся на экране, пока грузится новый, и место в нём не теряется
+        return LaunchedEffect(again) { if (again > 0) control.reloadOriginal() }
+    }
     if (page.source is PageSource.Text) {
         val t = remember(page.page) { TextController(log = false, follow = false, path = page.source.path) }
         return key(again) { TextPageView(page, fetch, null, t, modifier, onLoad = onLoad) }
@@ -343,6 +349,8 @@ fun PageWeb(
     // система убила процесс страницы (память): этот WebView больше не годится, «Обновить» создаёт новый
     var gone by remember { mutableStateOf(false) }
     val stopped = stringResource(R.string.page_stopped)
+    /** Куда вернуть прокрутку, когда страница собрана заново: loadDataWithBaseURL начинает сверху. */
+    var place by remember { mutableStateOf(0) }
     var canBack by remember { mutableStateOf(false) }
     var canForward by remember { mutableStateOf(false) }
     // включён только пока есть куда листать: иначе predictive back показал бы уход со страницы, а не случилось бы ничего
@@ -499,6 +507,7 @@ fun PageWeb(
                         }
                         override fun onPageFinished(view: WebView, url: String?) {
                             refused = null
+                            if (place > 0) { view.scrollTo(view.scrollX, place); place = 0 }
                             loading = false; canBack = view.canGoBack(); canForward = view.canGoForward()
                             // у документа из loadData WebView подставляет в заголовок адрес («about:blank»): это не заголовок
                             // без <title> WebView отдаёт адрес (у своего хоста — без схемы): это не заголовок.
@@ -580,6 +589,7 @@ fun PageWeb(
     control.reloadOriginal = { error = null; gone = false; generation++ }
     LaunchedEffect(again) {
         if (again == 0) return@LaunchedEffect
+        place = web?.scrollY ?: 0
         // у файла и связанных .md — то, что открыто сейчас, а не первая страница
         if (web != null && (page.source is PageSource.File || links != null)) { error = null; web?.reload() } else control.reloadOriginal()
     }
@@ -607,7 +617,7 @@ fun PageWeb(
                     withContext(Dispatchers.Main) { w.loadUrl(PageOrigin.url(page.page, s.path)) }
                 } else {
                     loading = true
-                    val html = buildMarkdown(fetch, s.path, assets, colors.css(styled = true))
+                    val html = buildMarkdown(fetch, s.path, assets, colors.css(styled = true), root = root)
                     withContext(Dispatchers.Main) { w.loadDataWithBaseURL(base, html, "text/html", "utf-8", null) }
                 }
                 is PageSource.Image -> {
@@ -630,7 +640,7 @@ fun PageWeb(
                         w.loadDataWithBaseURL(base, injectTheme(dev.agdroid.core.OfflinePage.seal(html.toString(Charsets.UTF_8)), colors.css(styled = true), offline = true), "text/html", "utf-8", null)
                     }
                 }
-                is PageSource.Pdf, is PageSource.Other, is PageSource.Forwarded, is PageSource.Review -> {} // проброс приходит сюда уже ссылкой, проверка — не сюда (PaneOverlay)
+                is PageSource.Pdf, is PageSource.Other, is PageSource.Forwarded, is PageSource.Review, is PageSource.Folder -> {} // проброс приходит сюда уже ссылкой, проверка и папка — не сюда (PaneOverlay)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e // экран ушёл или загрузка перезапущена: не ошибка страницы

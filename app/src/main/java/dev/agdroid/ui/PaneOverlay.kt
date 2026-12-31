@@ -68,6 +68,7 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
     val texts = remember { mutableMapOf<String, TextController>() }
     val reloads = remember { mutableStateMapOf<String, Int>() }
     val reviews = remember { mutableStateMapOf<String, ReviewScreen>() }
+    val folders = remember { mutableStateMapOf<String, dev.agdroid.core.FolderModel>() }
 
     LaunchedEffect(pages) {
         pages.commands.collect { c ->
@@ -78,7 +79,13 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
                     return@collect
                 }
                 val t = texts[c.page]
-                val (ok, text, error) = t.run(c, s?.page?.source is PageSource.Text)
+                if (c.action == "openFile" || c.action == "diff") {
+                    val (ok, text, error) = folders[c.page].run(c)
+                    // открытый файл мог смениться
+                    pages.result(c.page, c.seq, ok, text, error, texts[c.page]?.state?.value)
+                    return@collect
+                }
+                val (ok, text, error) = t.run(c, s?.page?.source is PageSource.Text || s?.page?.source is PageSource.Folder)
                 pages.result(c.page, c.seq, ok, text, error, t?.state?.value)
                 return@collect
             }
@@ -113,7 +120,7 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
                 layout(p.width, p.height) { p.place(if (isHidden) p.width * 2 else 0, 0) }
             }.testTag("pane-page")) {
                 if (!bars.hidden) {
-                    PageBar(s, ctl,
+                    PageBar(s, ctl, folders[s.page.page],
                         onClose = close@{
                             if (!interactive) return@close
                             val review = reviews[s.page.page]
@@ -134,6 +141,10 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
                 if (s.page.source is PageSource.Review) {
                     ReviewPane(s.page.page, s.page.source.title, s.review, ctl, active = !isHidden, onLoad = { onLoad(it, null) }, onLeave = { pages.closeByUser(s.page.page) },
                         modifier = Modifier.weight(1f), onScreen = { if (it == null) reviews.remove(s.page.page) else reviews[s.page.page] = it })
+                } else if (s.page.source is PageSource.Folder) {
+                    FilesPane(s.page, pages, ctl, active = !isHidden, interactive = interactive, modifier = Modifier.weight(1f),
+                        onModel = { if (it == null) folders.remove(s.page.page) else folders[s.page.page] = it },
+                        onText = { if (it == null) texts.remove(s.page.page) else texts[s.page.page] = it })
                 } else if (s.page.source is PageSource.Text) {
                     val t = texts.getOrPut(s.page.page) {
                         TextController(s.page.textLog != null, s.page.textLog?.follow == true, s.page.textSeed, (s.page.source as PageSource.Text).path).also { t ->
@@ -186,7 +197,7 @@ fun BoxScope.PaneOverlay(pages: PanePages, bars: PageBars = remember { PageBars(
 }
 
 @Composable
-private fun PageBar(s: PanePages.Shown, ctl: PageControl, onClose: () -> Unit, onHide: () -> Unit) {
+private fun PageBar(s: PanePages.Shown, ctl: PageControl, folder: dev.agdroid.core.FolderModel?, onClose: () -> Unit, onHide: () -> Unit) {
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 4.dp).testTag("page-bar"),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClose, Modifier.testTag("page-close")) { Icon(Icons.Filled.Close, stringResource(if (s.page.source is PageSource.Review) R.string.review_cancel_review else R.string.page_close)) }
@@ -194,7 +205,8 @@ private fun PageBar(s: PanePages.Shown, ctl: PageControl, onClose: () -> Unit, o
         // заголовок пишет сама страница: под ним — чей это сайт на самом деле (iOS #1443)
         val site = if (s.page.source is PageSource.Url) dev.agdroid.core.PageRules.site(s.state.address) ?: s.page.identity else null
         val heading = s.state.title?.takeIf { it.isNotBlank() }
-        Column(Modifier.weight(1f)) {
+        val file = folder?.view?.collectAsState()?.value?.front?.path
+        if (file != null) FileTitle(file, Modifier.weight(1f)) else Column(Modifier.weight(1f)) {
             if ((s.page.source as? PageSource.Review)?.isUntitledDiff != true) Text(heading ?: site ?: s.page.identity, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
             if (heading != null && site != null && !dev.agdroid.core.PageRules.isLocal(site)) Text(site, Modifier.testTag("page-site"), maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

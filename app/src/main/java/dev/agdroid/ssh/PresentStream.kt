@@ -491,6 +491,25 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
     fun tail(page: String, stamp: kotlinx.serialization.json.JsonObject?, timeoutMs: Long = 30_000): PageServeClient.LogRead? =
         withClient(page, timeoutMs) { c, left -> c.tail(stamp, left) }
 
+    /** Страницы файлов, снятые со списком на экране: мак, вернув такую, сам откроет выбранный файл (iOS `lists`). */
+    val folderLeftOff = java.util.concurrent.ConcurrentHashMap<String, dev.agdroid.core.FolderModel.LeftOff>()
+
+    /** Вопрос о папке страницы; отмена корутины снимает его и на маке. */
+    suspend fun folder(page: String, request: dev.agdroid.core.FolderRequest): dev.agdroid.core.FolderAnswer {
+        val call = PageServeClient.Call()
+        fun ask(): dev.agdroid.core.FolderAnswer {
+            fun failed(reason: dev.agdroid.core.UiText) = dev.agdroid.core.FolderAnswer.Failed(reason)
+            val unread = dev.agdroid.core.UiText.of(dev.agdroid.R.string.files_unread)
+            return try {
+                dev.agdroid.core.FolderAnswer.parse(withClient(page, 30_000) { c, left -> c.folder(request.json(), call, left) }) ?: failed(unread)
+            } catch (e: PageServeClient.Lost) { failed(unread) } catch (e: Exception) { failed(e.message?.let(dev.agdroid.core.UiText::raw) ?: unread) }
+        }
+        return kotlinx.coroutines.suspendCancellableCoroutine { c ->
+            c.invokeOnCancellation { thread(name = "folder-cancel", isDaemon = true) { call.cancel() } }
+            Dispatchers.IO.dispatch(c.context, Runnable { c.resumeWith(Result.success(ask())) })
+        }
+    }
+
     private fun <T> withClient(page: String, timeoutMs: Long, call: (PageServeClient, Long) -> T): T {
         val until = System.currentTimeMillis() + timeoutMs
         while (true) {
@@ -505,18 +524,18 @@ class PanePages(private val connect: () -> HostConnection, private val send: (St
     /** Ответ на текстовую команду: итог и состояние текста после неё. */
     fun result(page: String, seq: Int, ok: Boolean, text: String? = null, error: String? = null, state: dev.agdroid.core.TextState? = null) {
         val s = _shown.value.firstOrNull { it.page.page == page }
-        send(Presentation.pageResult(gen, page, s?.offer, seq, ok, text, error, state))
+        send(Presentation.pageResult(gen, page, s?.offer, seq, ok, text, error, state, s?.state?.folder))
     }
 
     /** Экран сообщает изменения (загрузка, заголовок, навигация, скрытие): маку уходит последнее состояние. */
-    fun report(page: String, change: (Presentation.PageState) -> Presentation.PageState) {
+    fun report(page: String, folderChange: dev.agdroid.core.FolderChange? = null, change: (Presentation.PageState) -> Presentation.PageState) {
         var out: Presentation.PageState? = null
         var own = false
         update(page) { s ->
             val n = change(s.state).let { if (s.forwardRefused && it.load == "failed") it.copy(error = "the host does not let this phone forward to the page") else it }
-            if (n != s.state) out = n; own = s.slot == LINK; s.copy(state = n)
+            if (n != s.state || folderChange != null) out = n; own = s.slot == LINK; s.copy(state = n)
         }
-        if (own) out?.let { n -> link = link?.copy(hidden = n.hidden) } else out?.let { send(Presentation.pageState(gen, it)) }
+        if (own) out?.let { n -> link = link?.copy(hidden = n.hidden) } else out?.let { send(Presentation.pageState(gen, it, folderChange)) }
     }
 
     fun command(c: Presentation.PageCommand) {

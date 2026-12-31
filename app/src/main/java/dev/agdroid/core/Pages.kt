@@ -33,6 +33,8 @@ sealed interface PageSource {
         /** Diff без своего названия: ведущий зовёт его «git diff», в шапке это лишнее (agterm `isUntitledDiff`). */
         val isUntitledDiff get() = format == "diff" && title == "git diff"
     }
+    /** Папка на маке: список файлов и выбранный файл (agterm #1497). */
+    data class Folder(val root: String) : PageSource
     /** forwarded и будущие: показать «не умею». */
     data class Other(val kind: String) : PageSource
 
@@ -53,9 +55,20 @@ sealed interface PageSource {
                 "document" -> s("path")?.let { Document(it) } ?: Other(kind)
                 "pdf" -> s("path")?.let { Pdf(it) } ?: Other(kind)
                 "review" -> s("id")?.let { Review(it, s("title").orEmpty(), (b["format"] as? JsonObject)?.keys?.singleOrNull() ?: "text") } ?: Other(kind)
+                "folder" -> s("root")?.let { Folder(it) } ?: Other(kind)
                 "forwarded" -> s("_0")?.let { Forwarded(it) } ?: Other(kind)
                 else -> Other(kind)
             }
+        }
+
+        private val IMAGES = setOf("png", "jpg", "jpeg", "gif", "webp")
+
+        /** Чем показать файл папки, по расширению (agterm `HtmlSource.viewing`): HTML — тоже текстом. */
+        fun viewing(path: String): PageSource = when (path.substringAfterLast('/').substringAfterLast('.', "").lowercase()) {
+            in IMAGES -> Image(path, null, null)
+            "md", "markdown" -> Markdown(path)
+            "pdf" -> Pdf(path)
+            else -> Text(path, null)
         }
     }
 }
@@ -159,8 +172,11 @@ sealed interface PageServeFrame {
         fun resource(id: Int, path: String) = buildJsonObject { put("id", id); put("kind", "resource"); put("path", path) }.toString()
         fun logTail(id: Int, stamp: JsonObject?) = buildJsonObject { put("id", id); put("kind", "log.tail"); stamp?.let { put("stamp", it) } }.toString()
         fun bridge(id: Int, request: String) = buildJsonObject { put("id", id); put("kind", "bridge"); put("request", request) }.toString()
-        fun review(id: Int, request: String) =
-            buildJsonObject { put("id", id); put("kind", "review"); put("data", Base64.getEncoder().encodeToString(request.toByteArray())) }.toString()
+        fun review(id: Int, request: String) = asked(id, "review", request)
+        /** Вопрос о папке ([FolderRequest]); ответ приходит как файл. */
+        fun folder(id: Int, request: String) = asked(id, "folder", request)
+        private fun asked(id: Int, kind: String, request: String) =
+            buildJsonObject { put("id", id); put("kind", kind); put("data", Base64.getEncoder().encodeToString(request.toByteArray())) }.toString()
         fun cancel(id: Int) = buildJsonObject { put("id", id); put("kind", "cancel") }.toString()
 
         /** null — строка не кадр (битая): канал закрываем. */

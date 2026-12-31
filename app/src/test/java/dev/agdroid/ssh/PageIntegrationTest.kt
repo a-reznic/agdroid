@@ -57,6 +57,28 @@ class PageIntegrationTest {
         }
     }
 
+    // список большой папки идёт кусками; отказ не закрывает канал; снятый вопрос снимается и на маке и места не держит
+    @Test fun aFolderAnswersInChunksAndADroppedQuestionFreesItsPlace() {
+        mac.pageTokens += "T1"
+        val names = (0 until 5_000).joinToString(",") { """{"path":"dir/some file $it","kind":"file","isIgnored":false}""" }
+        mac.folder = { r -> when { "\"open\"" in r && "\"list\"" !in r -> "!not a folder page"; "\"list\"" in r -> """{"listed":{"version":1,"listing":{"isGit":true,"entries":[$names]}}}"""; else -> null } }
+        connect().use { c ->
+            c.pageServe("T1").use { files ->
+                try { files.folder(dev.agdroid.core.FolderRequest.Open(null).json()); fail() } catch (e: PageServeClient.Failed) { assertEquals("not a folder page", e.message) }
+                val calls = List(PageServeClient.MAX_IN_FLIGHT) { PageServeClient.Call() }
+                val done = java.util.concurrent.CountDownLatch(calls.size)
+                calls.forEach { call -> kotlin.concurrent.thread { runCatching { files.folder("""{"find":{}}""", call) }; done.countDown() } }
+                val until = System.currentTimeMillis() + 5000
+                while (mac.pageRequests.count { "\"folder\"" in it } < 1 + calls.size && System.currentTimeMillis() < until) Thread.sleep(10)
+                calls.forEach { it.cancel() }
+                assertTrue(done.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                val list = dev.agdroid.core.FolderAnswer.parse(files.folder(dev.agdroid.core.FolderRequest.List("/r", emptySet(), false, false, null, null).json(), timeoutMs = 5000))
+                assertEquals(5_000, (list as dev.agdroid.core.FolderAnswer.Listed).listing!!.entries.size)
+                assertEquals(calls.size, mac.pageRequests.count { "\"cancel\"" in it })
+            }
+        }
+    }
+
     // кнопка страницы доходит до мака как написана (умолчания ставит мак), отказ мака — её ошибкой;
     // запросы, ждущие человека на маке, не держат загрузку файлов страницы
     @Test fun pageRequestsReachTheMacAsWrittenAndWaitingOnesDoNotHoldFiles() {

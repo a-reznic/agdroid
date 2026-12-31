@@ -18,8 +18,8 @@ object MarkdownPage {
 
     data class Image(val reference: String, val path: String)
 
-    /** Картинки `![alt](src)` и `<img src>` в порядке появления, только файлы строго внутри [folder] (лексически). */
-    fun imageReferences(markdown: String, folder: String): List<Image> {
+    /** Картинки `![alt](src)` и `<img src>` в порядке появления: пути от [folder], только файлы строго внутри [root] (лексически). */
+    fun imageReferences(markdown: String, folder: String, root: String = folder): List<Image> {
         val found = mutableListOf<Image>()
         val seen = mutableSetOf<String>()
         val md = Regex("""!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
@@ -30,19 +30,19 @@ object MarkdownPage {
             val reference = runCatching { URLDecoder.decode(src.replace("+", "%2B"), "UTF-8") }.getOrDefault(src)
             if (!seen.add(reference)) continue
             if (isMarkdown(reference)) continue // мак отдал бы его текстом
-            val path = lexicalPath(reference, folder) ?: continue
+            val path = lexicalPath(reference, folder, root) ?: continue
             found += Image(reference, path)
             if (found.size >= MAX_IMAGES) break
         }
         return found
     }
 
-    /** Путь [reference] относительно [folder] без чтения диска; null, если выходит за папку, `~`, схема или пусто. */
-    fun lexicalPath(reference: String, folder: String): String? {
+    /** Путь [reference] относительно [folder] без чтения диска; null, если выходит за [within], `~`, схема или пусто. */
+    fun lexicalPath(reference: String, folder: String, within: String = folder): String? {
         if (!folder.startsWith("/") || reference.isEmpty()) return null
         if (reference.startsWith("~") || Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(reference)) return null
         val candidate = if (reference.startsWith("/")) reference else "$folder/$reference"
-        val root = normalize(folder)
+        val root = normalize(within)
         val path = normalize(candidate)
         return if (path != root && path.startsWith(if (root == "/") "/" else "$root/")) path else null
     }

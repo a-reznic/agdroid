@@ -5,7 +5,7 @@
 - [01-catalog-and-channels.md](01-catalog-and-channels.md): SSH-каналы, список сессий (catalog), attach с захватом размера, проверки версий.
 - [02-presentation-and-asks.md](02-presentation-and-asks.md): поток событий сессии (`zmx present`), вопросы Claude.
 - [03-pairing-keys-push.md](03-pairing-keys-push.md): сопряжение по QR, ключ устройства, пуши.
-- [fixtures/](fixtures/): настоящие ответы мака (`version --json`, подписка на каталог).
+- [fixtures/](fixtures/): настоящие ответы мака (`version --json`, подписка на каталог) и agterm-server 0.51.1 о папке (`folder.ndjson`: вопрос и ответ).
 
 ## Как телефон работает с маком
 

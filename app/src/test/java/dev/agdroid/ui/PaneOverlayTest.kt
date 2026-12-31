@@ -118,6 +118,54 @@ class PaneOverlayTest {
         waitGone("pane-page")
     }
 
+    // быстрый набор обгоняет перерисовку: поле, сверяясь с прежним фильтром, теряло буквы
+    @Test fun fastTypingInTheFilterLosesNoLetters() {
+        // буква приходит между отрисовкой кадра и тем, что поле делает после неё
+        var frame by androidx.compose.runtime.mutableIntStateOf(0)
+        var afterFrame: () -> Unit = {}
+        openFolder { androidx.compose.runtime.LaunchedEffect(frame) { afterFrame() } } // стоит раньше страницы, поэтому и выполнится раньше
+        val field = rule.onNodeWithTag("files-filter")
+        field.performTextInput("r")
+        // как клавиатура: дописывает к тому, что в поле сейчас
+        val type = field.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.InsertTextAtCursor].action!!
+        var typed = 1
+        afterFrame = { if (typed < 8) type(androidx.compose.ui.text.AnnotatedString("readme12"[typed++].toString())) }
+        rule.mainClock.autoAdvance = false
+        for (n in 1..7) { rule.runOnUiThread { frame++; androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }; rule.mainClock.advanceTimeUntil(1_000) { typed > n } }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        org.junit.Assert.assertEquals(8, typed)
+        org.junit.Assert.assertEquals("readme12", field.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text)
+    }
+
+    private fun openFolder(under: @androidx.compose.runtime.Composable () -> Unit = {}) {
+        mac.pageTokens += "T"
+        mac.folder = { r -> when {
+            "\"open\"" in r && "\"list\"" !in r -> """{"opened":{"_0":{"root":"/r","isGit":true,"worktrees":[],"start":{"place":{"open":[],"ignored":false}}}}}"""
+            "\"list\"" in r -> """{"listed":{"version":1,"listing":{"isGit":true,"branch":"main","entries":[{"path":"gone.txt","kind":"file","mark":"D","isIgnored":false}]}}}"""
+            else -> """{"file":{"_0":{}}}"""
+        } }
+        show(under)
+        send("page.request", """"page":{"page":"$pageId","offer":9,"token":"T","identity":"r","javascript":false,"navigation":false,"pane":"$pane","source":{"folder":{"root":"/r"}}}""")
+        waitTag("file:gone.txt")
+    }
+
+    // «назад» из файла — к списку, а не к терминалу под страницей
+    @Test fun backFromAFileOfTheFolderReturnsToTheList() {
+        var under = 0
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        openFolder {
+            back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            androidx.activity.compose.BackHandler { under++ }
+        }
+        rule.onNodeWithTag("file:gone.txt").performClick()
+        waitTag("files-back")
+        rule.runOnUiThread { back.onBackPressed() }
+        waitGone("files-back")
+        rule.onNodeWithTag("file:gone.txt").assertExists()
+        org.junit.Assert.assertEquals(0, under)
+    }
+
     @Test fun noNavigationButtonsWithoutNavigation() {
         show()
         openUrlPage(nav = false)

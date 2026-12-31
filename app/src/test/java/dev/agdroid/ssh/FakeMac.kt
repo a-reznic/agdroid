@@ -110,6 +110,8 @@ class FakeMac : AutoCloseable {
     /** review: ответ ведущего на запрос проверки (JSON `ReviewRequest`); null — молчит; отвечает в своём потоке. [pageSay] пишет в канал страницы от себя. */
     @Volatile var review: (String) -> String? = { null }
     @Volatile var pageSay: ((String) -> Unit)? = null
+    /** folder: ответ на вопрос о папке (JSON `FolderRequest` → `FolderAnswer`), отказ `!причина` или null — молчит; в своём потоке. */
+    @Volatile var folder: (String) -> String? = { null }
     /** zmx present: что прислал телефон, ручки «написать телефону» и «оборвать», hello мака, число подключений. */
     val presentReceived = java.util.concurrent.LinkedBlockingQueue<String>()
     @Volatile var presentOut: ((String) -> Unit)? = null
@@ -271,6 +273,17 @@ class FakeMac : AutoCloseable {
                         review(Base64.getDecoder().decode(data).toString(Charsets.UTF_8))?.let { r ->
                             write(kotlinx.serialization.json.buildJsonObject { put("id", id.toInt()); put("kind", "reply"); put("response", r) }.toString())
                         }
+                    }.start()
+                    continue
+                }
+                if (line.contains("\"kind\":\"folder\"")) {
+                    val data = Regex("\"data\":\"([^\"]+)\"").find(line)!!.groupValues[1]
+                    Thread {
+                        val r = folder(Base64.getDecoder().decode(data).toString(Charsets.UTF_8)) ?: return@Thread
+                        if (r.startsWith("!")) return@Thread write("""{"error":"${r.drop(1)}","id":$id,"kind":"failure"}""")
+                        write("""{"id":$id,"kind":"head","mimeType":"application/json"}""")
+                        r.toByteArray().toList().chunked(64 * 1024).forEach { write("""{"data":"${Base64.getEncoder().encodeToString(it.toByteArray())}","id":$id,"kind":"chunk"}""") }
+                        write("""{"id":$id,"kind":"end"}""")
                     }.start()
                     continue
                 }
